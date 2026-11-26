@@ -12,16 +12,8 @@ class FakeSettings:
     require_window_focus: bool = False
 
 
-def _image_name(command: list[str]) -> str:
-    idx = command.index("/IM")
-    return command[idx + 1]
-
-
 def test_get_driver_configures_edge_ie_mode(monkeypatch, ie_mode_options):
     captured: dict[str, object] = {}
-
-    def fake_cleanup():
-        captured["cleanup"] = True
 
     def fake_ie(service, options):
         captured["service"] = service
@@ -34,14 +26,12 @@ def test_get_driver_configures_edge_ie_mode(monkeypatch, ie_mode_options):
 
     monkeypatch.setattr("core.browser.driver_factory.get_settings", lambda: FakeSettings())
     monkeypatch.setattr("core.browser.driver_factory.os.path.exists", lambda path: path == FakeSettings().driver_path)
-    monkeypatch.setattr("core.browser.driver_factory.DriverFactory._limpar_processos_zumbis", fake_cleanup)
     monkeypatch.setattr("core.browser.driver_factory.IEService", FakeService)
     monkeypatch.setattr("core.browser.driver_factory.webdriver.Ie", fake_ie)
 
     driver = DriverFactory.get_driver()
 
     assert driver == "fake-driver"
-    assert captured["cleanup"] is True
     options = captured["options"]
     capabilities = options.to_capabilities()
     ie_capabilities = capabilities["se:ieOptions"]
@@ -72,7 +62,6 @@ def test_get_driver_permite_desligar_window_focus(monkeypatch):
         "core.browser.driver_factory.os.path.exists",
         lambda path: path == FocusOffSettings().driver_path,
     )
-    monkeypatch.setattr("core.browser.driver_factory.DriverFactory._limpar_processos_zumbis", lambda: None)
     monkeypatch.setattr("core.browser.driver_factory.IEService", FakeService)
     monkeypatch.setattr("core.browser.driver_factory.webdriver.Ie", fake_ie)
 
@@ -97,7 +86,6 @@ def test_get_driver_reintenta_subida_do_iedriver(monkeypatch):
 
     monkeypatch.setattr("core.browser.driver_factory.get_settings", lambda: FakeSettings())
     monkeypatch.setattr("core.browser.driver_factory.os.path.exists", lambda path: path == FakeSettings().driver_path)
-    monkeypatch.setattr("core.browser.driver_factory.DriverFactory._limpar_processos_zumbis", lambda: None)
     monkeypatch.setattr("core.browser.driver_factory.IEService", FakeService)
     monkeypatch.setattr("core.browser.driver_factory.webdriver.Ie", fake_ie)
     monkeypatch.setattr("core.browser.driver_factory.time.sleep", lambda *_args, **_kwargs: None)
@@ -108,34 +96,27 @@ def test_get_driver_reintenta_subida_do_iedriver(monkeypatch):
     assert driver["service"].executable_path == FakeSettings().driver_path
 
 
-def test_cleanup_uses_safe_mode_by_default(monkeypatch):
-    calls = []
+def test_startup_failure_stops_only_its_service(monkeypatch):
+    services = []
 
-    def fake_run(command, **kwargs):
-        calls.append((command, kwargs))
-        return None
+    class FakeService:
+        def __init__(self, executable_path):
+            self.stopped = False
+            services.append(self)
 
-    monkeypatch.delenv("PROMAX_DRIVER_CLEANUP_MODE", raising=False)
-    monkeypatch.setattr("core.browser.driver_factory.subprocess.run", fake_run)
+        def stop(self):
+            self.stopped = True
 
-    DriverFactory._limpar_processos_zumbis()
+    def fake_ie(service, options):
+        if len(services) == 1:
+            raise TimeoutError("falha de inicialização")
+        return service
 
-    assert len(calls) == 1
-    assert _image_name(calls[0][0]) == "IEDriverServer.exe"
-
-
-def test_cleanup_can_switch_to_aggressive_mode(monkeypatch):
-    calls = []
-
-    def fake_run(command, **kwargs):
-        calls.append(command)
-        return None
-
-    monkeypatch.setenv("PROMAX_DRIVER_CLEANUP_MODE", "aggressive")
-    monkeypatch.setattr("core.browser.driver_factory.subprocess.run", fake_run)
-
-    DriverFactory._limpar_processos_zumbis()
-
-    assert [_image_name(call) for call in calls] == ["IEDriverServer.exe", "iexplore.exe", "msedge.exe"]
-
-
+    monkeypatch.setattr("core.browser.driver_factory.IEService", FakeService)
+    monkeypatch.setattr("core.browser.driver_factory.webdriver.Ie", fake_ie)
+    monkeypatch.setattr("core.browser.driver_factory.time.sleep", lambda *_: None)
+    result = DriverFactory._iniciar_ie_driver(executable_path="driver", ie_options=None, origem="teste")
+    assert len(services) == 2
+    assert services[0].stopped is True
+    assert result is services[1]
+    assert services[1].stopped is False

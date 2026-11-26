@@ -1,5 +1,4 @@
 ﻿import os
-import subprocess
 import time
 
 import dotenv
@@ -22,50 +21,23 @@ class DriverFactory:
     STARTUP_RETRY_DELAY_SECONDS = 2
 
     @staticmethod
-    def _limpar_processos_zumbis():
-        """
-        Faz uma limpeza conservadora antes de iniciar o driver.
-
-        Por padrao, finaliza apenas IEDriverServer.exe, evitando encerrar
-        navegadores do usuario fora do escopo do robo. Se necessario,
-        PROMAX_DRIVER_CLEANUP_MODE=aggressive reabilita a limpeza ampla.
-        """
-        modo_limpeza = os.getenv("PROMAX_DRIVER_CLEANUP_MODE", "safe").strip().lower()
-        if modo_limpeza == "aggressive":
-            processos = ["IEDriverServer.exe", "iexplore.exe", "msedge.exe"]
-            logger.warning(
-                "Limpeza agressiva habilitada por PROMAX_DRIVER_CLEANUP_MODE=aggressive."
-            )
-        else:
-            processos = ["IEDriverServer.exe"]
-            logger.info("Limpeza segura habilitada. Apenas IEDriverServer sera finalizado.")
-
-        create_no_window = 0x08000000
-        for proc in processos:
-            try:
-                subprocess.run(
-                    ["taskkill", "/F", "/IM", proc, "/T"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=create_no_window,
-                    check=False,
-                )
-            except Exception as e:
-                logger.debug("Nao foi possivel finalizar '%s' na limpeza pre-driver: %s", proc, e)
-
-    @staticmethod
     def _iniciar_ie_driver(*, executable_path, ie_options, origem):
         ultima_exc = None
 
         for tentativa in range(1, DriverFactory.STARTUP_RETRY_ATTEMPTS + 1):
+            service = IEService(executable_path=executable_path)
             try:
-                service = IEService(executable_path=executable_path)
                 driver = webdriver.Ie(service=service, options=ie_options)
                 logger.info("IEDriver iniciado com sucesso (%s).", origem)
                 return driver
-            except KeyboardInterrupt:
-                raise
-            except Exception as exc:
+            except BaseException as exc:
+                # Limpa somente o serviço criado nesta tentativa, nunca outros workers.
+                try:
+                    service.stop()
+                except Exception:
+                    logger.warning("Falha ao encerrar o IEDriver desta tentativa.", exc_info=True)
+                if not isinstance(exc, Exception):
+                    raise
                 ultima_exc = exc
                 if tentativa >= DriverFactory.STARTUP_RETRY_ATTEMPTS:
                     logger.exception(
@@ -91,7 +63,6 @@ class DriverFactory:
     @staticmethod
     def get_driver():
         settings = get_settings()
-        DriverFactory._limpar_processos_zumbis()
 
         ie_options = IEOptions()
         ie_options.add_additional_option("ie.edgechromium", True)

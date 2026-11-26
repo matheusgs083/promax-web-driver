@@ -664,6 +664,20 @@ def main(
             logger=logger,
         )
 
+    def tarefa_012012_bot_http(unidades_alvo=None):
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina="012012",
+                tracker_name="Rotina 012012 Bot",
+                subpasta="012012 bot",
+                nome_arquivo="012012_relatorio_400.csv",
+                campos={"codRelatorio": "400", "opcaoOrdenacao": "01"},
+                opcao_visualizar="1",
+                opcao_exportar="2",  # Salvar, nao Gerar CSV.
+            ),
+            unidades_alvo,
+        )
+
     def tarefa_0105070402_bot_http(unidades_alvo=None):
         # Como no Edge: uma geracao so, na unidade da sessao (o relatorio nao e por unidade).
         return _gerar_ph_http(
@@ -1305,6 +1319,7 @@ def main(
         )
 
     rotinas_http = {
+        "012012_BOT": tarefa_012012_bot_http,
         "0105070402_BOT": tarefa_0105070402_bot_http,
         "030206_BOT": tarefa_030206_bot_http,
         "120601_BOT": tarefa_120601_bot_http,
@@ -1880,6 +1895,9 @@ def main(
         [routine.id for routine in selected_routines],
         set(rotinas_http),
     )
+    # A 012012 foi implementada exclusivamente por HTTP, independentemente da
+    # configuração das demais rotinas do grupo.
+    rotinas_http_ativas.update(r.id for r in selected_routines if r.id == "012012_BOT")
     somente_http = bool(rotinas_http_ativas) and len(rotinas_http_ativas) == len(selected_routines)
     if rotinas_http_ativas:
         logger.info(
@@ -1966,6 +1984,7 @@ def main(
             os.path.join(str(pasta_intermediaria), "120606"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
             os.path.join(str(pasta_intermediaria), "020502 fluxo de caixa"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
             os.path.join(str(pasta_intermediaria), "150501 fluxo de caixa"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
+            os.path.join(str(pasta_intermediaria), "012012 bot"): r"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\012012",
             os.path.join(str(pasta_intermediaria), "030206 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\030206",
             os.path.join(str(pasta_intermediaria), "120601 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\120601",
             os.path.join(str(pasta_intermediaria), "020220 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\020220",

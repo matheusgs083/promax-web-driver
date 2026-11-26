@@ -78,6 +78,7 @@ class PedidoRelatorio:
     # Nome exato por unidade (ex.: Liga: "03.02.24_PATOS_OUT.csv"). Sem ele vale o
     # padrao do loop_unidades: <nome_arquivo>_<codigo>.csv.
     nome_por_unidade: Callable[[str], str] | None = None
+    opcao_exportar: str = "3"
 
 
 @dataclass(frozen=True)
@@ -172,6 +173,7 @@ def gerar_relatorio_http(
                         pedido.campos,
                         passos_previos=pedido.passos_previos,
                         opcao_visualizar=pedido.opcao_visualizar,
+                        opcao_exportar=pedido.opcao_exportar,
                     )
                 except RelatorioSemConteudo as exc:
                     tracker.anotar(pedido.tracker_name, codigo, "SEM CONTEUDO", str(exc), time.time() - t0)

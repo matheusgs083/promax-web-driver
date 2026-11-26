@@ -135,7 +135,7 @@ def test_postbacks_e_opcao_do_visualizar_do_pedido_chegam_ao_cliente(tmp_path):
 
     gerar_relatorio_http(SessaoFalsa(cliente), pedido, unidades_alvo=None, pasta_base=tmp_path, tracker=TrackerFalso(), logger=Logger())
 
-    assert cliente.opcoes == {"passos_previos": ("2", "5"), "opcao_visualizar": "1"}
+    assert cliente.opcoes == {"passos_previos": ("2", "5"), "opcao_visualizar": "1", "opcao_exportar": "3"}
 
 
 def test_repescagem_roda_so_as_unidades_pedidas(tmp_path):
@@ -262,3 +262,13 @@ def test_dvs_sem_arquivo_vira_falha_tecnica(tmp_path):
 
     assert tracker.por_unidade() == {"2210003": "ERRO SISTEMA"}
     assert resultado.status == ExecutionStatus.TECHNICAL_FAILURE
+
+
+def test_salvar_exporta_por_unidade_com_nome_distinto(tmp_path):
+    cliente = ClienteFalso({"2210003": b"A;B\n1;2\n", "2210004": b"A;B\n3;4\n"})
+    pedido = PedidoRelatorio("012012", "012012", "012012 bot", "012012_relatorio_400.csv", {"codRelatorio": "400"}, opcao_exportar="2")
+    resultado = gerar_relatorio_http(SessaoFalsa(cliente), pedido, unidades_alvo=None, pasta_base=tmp_path, tracker=TrackerFalso(), logger=Logger())
+    assert resultado.status is ExecutionStatus.SUCCESS
+    assert cliente.opcoes["opcao_exportar"] == "2"
+    assert (tmp_path / "012012 bot" / "012012_relatorio_400_2210003.csv").read_bytes() == b"A;B\n1;2\n"
+    assert (tmp_path / "012012 bot" / "012012_relatorio_400_2210004.csv").read_bytes() == b"A;B\n3;4\n"

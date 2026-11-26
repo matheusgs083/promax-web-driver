@@ -17,6 +17,8 @@ EXPECTED_GROUPS = {
     "adf",
     "bot_zap",
     "botzapfechamento",
+    "cora_critica",
+    "cora_estoque",
     "estoque",
     "fluxo_caixa",
     "giro",
@@ -46,6 +48,7 @@ def test_loads_all_repository_report_groups_without_importing_manifests():
         "150501 fluxo de caixa",
     )
     assert groups["bot_zap"].output_folders == (
+        "012012 bot",
         "120601 bot",
         "020220 bot",
         "0105070402 bot",

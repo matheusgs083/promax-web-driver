@@ -4,6 +4,11 @@ REPORT_GROUP = {
     "description": "Relatorios consumidos pelos fluxos do bot de WhatsApp.",
     "routines": [
         {
+            "id": "012012_BOT",
+            "name": "Rotina 012012 clientes (relatório 400)",
+            "output_folders": ["012012 bot"],
+        },
+        {
             "id": "120601_BOT",
             "name": "Rotina 120601 Bot",
             "output_folders": ["120601 bot"],

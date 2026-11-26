@@ -35,6 +35,7 @@ from promax_http.transporte import Resposta, Transporte
 
 OPCAO_EXPORTAR = "88"
 OPCAO_RELAT_CSV = "3"
+OPCAO_RELAT_SALVAR = "2"
 _FUNCAO_ONCLICK_RE = re.compile(r"(\w+)\s*\(")
 
 
@@ -194,6 +195,7 @@ class ClientePromax:
         *,
         passos_previos: tuple[str, ...] = (),
         opcao_visualizar: str | None = None,
+        opcao_exportar: str = OPCAO_RELAT_CSV,
     ) -> "ExportacaoPreparada":
         """Etapa que precisa da janela da rotina: preenche e Visualiza.
 
@@ -202,6 +204,8 @@ class ClientePromax:
         pode ser concluido em segundo plano enquanto a janela ja vai para a
         proxima unidade.
         """
+        if opcao_exportar not in (OPCAO_RELAT_CSV, OPCAO_RELAT_SALVAR):
+            raise ValueError("Opcao de exportacao nao suportada.")
         # None nos campos da receita significa "nao enviar" (ex.: checkbox desmarcado).
         valores = {k: v for k, v in {**rotina.form.campos, **campos}.items() if v is not None}
         # Postbacks que a tela faz no frame 9 antes do Visualizar (ex.: a 15.05.01
@@ -217,19 +221,19 @@ class ClientePromax:
                 campos={
                     **valores, "frame": "9", "SessionID": self.session_id,
                     "SubSessionID": rotina.sub_session_id, "ppopcao": "00", "call": rotina.programa,
-                    "opcao": OPCAO_EXPORTAR, "opcaorelat": OPCAO_RELAT_CSV,
+                    "opcao": OPCAO_EXPORTAR, "opcaorelat": opcao_exportar,
                 },
             )
 
         tela = self._visualizar(rotina, valores, opcao_visualizar)
-        form_resultado = _form_de_exportacao(tela.texto)
+        form_resultado = _form_de_exportacao(tela.texto, salvar=opcao_exportar == OPCAO_RELAT_SALVAR)
         if form_resultado is None:
             raise ExportacaoNaoEntendida(
-                f"Visualizar nao trouxe a tela com GeraExcel. Alertas: {html.alertas(tela.texto)}. Envie a pasta de rastro."
+                f"Visualizar nao trouxe a tela de exportacao esperada. Alertas: {html.alertas(tela.texto)}. Envie a pasta de rastro."
             )
         url = tela.url if not form_resultado.action else urljoin(tela.url, form_resultado.action)
         return ExportacaoPreparada(
-            url=url, campos={**form_resultado.campos, "opcao": OPCAO_EXPORTAR, "opcaorelat": OPCAO_RELAT_CSV}
+            url=url, campos={**form_resultado.campos, "opcao": OPCAO_EXPORTAR, "opcaorelat": opcao_exportar}
         )
 
     def visualizar(self, rotina: Rotina, campos: dict[str, str | None]) -> Resposta:
@@ -504,10 +508,10 @@ def _corpo_funcao(texto: str, nome: str) -> str | None:
     return texto[inicio.end():i - 1]
 
 
-def _form_de_exportacao(texto: str) -> html.Formulario | None:
+def _form_de_exportacao(texto: str, *, salvar: bool = False) -> html.Formulario | None:
     for form in html.ler_formularios(texto):
         nomes = {nome.lower() for nome in [*form.botoes, *form.campos]}
-        if nomes & {"gerexecl", "geraexcel", "gerexcel"}:
+        if ("salvar" in nomes if salvar else bool(nomes & {"gerexecl", "geraexcel", "gerexcel"})):
             return form
     return None
 

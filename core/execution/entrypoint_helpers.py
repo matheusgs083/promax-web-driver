@@ -33,14 +33,17 @@ def iniciar_sessao_padrao(logger, settings, nome_unidade):
         raise ValueError("Credenciais Promax nao configuradas pelo painel/worker nem no .env")
 
     driver = DriverFactory.get_driver()
-    driver.maximize_window()
-
-    login_page = LoginPage(driver)
-    menu_page = login_page.fazer_login(
-        settings.promax_user,
-        settings.promax_pass,
-        nome_unidade=nome_unidade,
-    )
+    try:
+        driver.maximize_window()
+        login_page = LoginPage(driver)
+        menu_page = login_page.fazer_login(
+            settings.promax_user,
+            settings.promax_pass,
+            nome_unidade=nome_unidade,
+        )
+    except BaseException:
+        encerrar_driver(driver)
+        raise
 
     logger.info("Sessão iniciada com sucesso.")
     return driver, menu_page

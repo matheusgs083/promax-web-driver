@@ -689,3 +689,19 @@ def test_arquivo_liberado_na_segunda_tentativa_grava(tmp_path, monkeypatch):
     substituir(parcial, destino, tentativas=3, espera=0)
 
     assert destino.read_bytes() == b"A;B\n"
+
+
+def test_visualizar_e_salvar_envia_opcao_2(cliente, promax, tmp_path):
+    promax.pagina_rotina = "rotina_030237.html"
+    promax.tela_resultado = ('<form name=form1 method=post><input type=hidden name=SessionID value=abc>'
+                             '<input type=hidden name=opcao value=1><input type=hidden name=relatorio value=XYZ>'
+                             '<button name=salvar onclick="Salvar()">Salvar</button></form>')
+    promax.resposta_frame9 = "<script>window.open('../tmp/rels/cliente.txt');</script>"
+    promax.arquivos["cliente.txt"] = b"1;CLIENTE\n2;OUTRO\n"
+    cliente.login("F7367", "segredo")
+    rotina = cliente.abrir_rotina("03030718")
+    arquivo = cliente.exportar_csv(rotina, {"codRelatorio": "400", "opcaoOrdenacao": "01"}, tmp_path / "012012_2210003.csv", opcao_visualizar="1", opcao_exportar="2")
+    assert arquivo.read_bytes() == b"1;CLIENTE\n2;OUTRO\n"
+    visualizar, salvar = [c for m, u, c in promax.chamadas if "frame=0" in u and m == "POST"]
+    assert (visualizar["codRelatorio"], visualizar["opcaoOrdenacao"]) == ("400", "01")
+    assert (salvar["opcao"], salvar["opcaorelat"], salvar["relatorio"]) == ("88", "2", "XYZ")

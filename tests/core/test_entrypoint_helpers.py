@@ -58,6 +58,25 @@ def test_iniciar_sessao_padrao_realiza_login_e_maximiza(monkeypatch):
     assert estado["login_args"] == ("usuario_teste", "senha_teste", "UNIDADE_01")
 
 
+def test_login_com_falha_fecha_somente_o_driver_criado(monkeypatch):
+    driver = FakeDriver()
+    driver.maximize_window = lambda: None
+    encerrados = []
+    driver.quit = lambda: encerrados.append(driver)
+
+    class LoginComFalha:
+        def __init__(self, _driver):
+            pass
+        def fazer_login(self, *_args, **_kwargs):
+            raise RuntimeError("login falhou")
+
+    monkeypatch.setattr(entrypoint_helpers.DriverFactory, "get_driver", staticmethod(lambda: driver))
+    monkeypatch.setattr(entrypoint_helpers, "LoginPage", LoginComFalha)
+    with pytest.raises(RuntimeError, match="login falhou"):
+        entrypoint_helpers.iniciar_sessao_padrao(DummyLogger(), SimpleNamespace(promax_user="u", promax_pass="s"), "3")
+    assert encerrados == [driver]
+
+
 def test_selecionar_unidade_reexecuta_fluxo_de_troca(monkeypatch):
     driver = FakeDriver()
     page = RotinaPage(driver, handle_menu_original="menu")
