@@ -480,6 +480,7 @@ class PromaxWorker:
                     self._import_020220_comodatos_if_needed(job, job_id, lease_token, result)
                     self._import_0105070402_dclientes_if_needed(job, job_id, lease_token, result)
                     self._import_031702_documentacao_if_needed(job, job_id, lease_token, result)
+                    self._import_012012_coordenadas_if_needed(job, job_id, lease_token, result)
                     self._import_030111_critica_if_needed(job, job_id, lease_token, result)
                     self._import_cora_critica_if_needed(job, job_id, lease_token, result)
                     self._import_cora_estoque_if_needed(job, job_id, lease_token, result)
@@ -1222,6 +1223,15 @@ class PromaxWorker:
             event_prefix="promax_0105070402_auto_import",
             importer=import_dclientes,
             single_latest_file=True,
+        )
+
+    def _import_012012_coordenadas_if_needed(self, job: Mapping[str, Any], job_id: str, lease_token: str, result: PromaxRunResult) -> None:
+        self._import_csv_folder_if_needed(
+            job, job_id, lease_token, result,
+            routine_id="012012_BOT", folder_name="012012 bot", label="Coordenadas 012012_BOT",
+            event_prefix="promax_012012_auto_import",
+            importer=lambda files, reference_date: self.client.import_coordenadas_012012_csvs(
+                job_id=job_id, lease_token=lease_token, files=files, reference_date=reference_date),
         )
 
     def _import_031702_documentacao_if_needed(

@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin
 
 URL_RELATORIO_RE = re.compile(
-    r"""(?P<url>(?:https?://[^"'<> ]+/|(?:\.\./)+|/pw/|/)?tmp/rels/[^"'<> ]+\.(?:csv|pdf|txt)(?:\.inf)?)""",
+    r"""(?P<url>(?:https?://[^"'<> ]+/|(?:\.\./)+|/pw/|/)?tmp/rels/[^"'<> ]+\.(?:(?:csv|pdf|txt)(?:\.inf)?|inf))""",
     re.IGNORECASE,
 )
 ALERTA_RE = re.compile(r"""\balert\s*\(\s*(['"])(?P<texto>.*?)\1\s*\)""", re.IGNORECASE | re.DOTALL)

@@ -272,3 +272,11 @@ def test_salvar_exporta_por_unidade_com_nome_distinto(tmp_path):
     assert cliente.opcoes["opcao_exportar"] == "2"
     assert (tmp_path / "012012 bot" / "012012_relatorio_400_2210003.csv").read_bytes() == b"A;B\n1;2\n"
     assert (tmp_path / "012012 bot" / "012012_relatorio_400_2210004.csv").read_bytes() == b"A;B\n3;4\n"
+
+
+def test_download_serial_termina_antes_de_trocar_unidade(tmp_path):
+    cliente = ClienteFalso({"2210003": b"A;B\n1;2\n", "2210004": b"A;B\n3;4\n"})
+    pedido = PedidoRelatorio("012012", "012012", "012012 bot", "dados.csv", {}, opcao_exportar="2", download_em_serie=True)
+    resultado = gerar_relatorio_http(SessaoFalsa(cliente), pedido, unidades_alvo=None, pasta_base=tmp_path, tracker=TrackerFalso(), logger=Logger())
+    assert resultado.status is ExecutionStatus.SUCCESS
+    assert cliente.ordem == [("visualizar", "2210003"), ("baixou", "2210003"), ("visualizar", "2210004"), ("baixou", "2210004")]

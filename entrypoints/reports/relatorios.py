@@ -674,6 +674,7 @@ def main(
                 campos={"codRelatorio": "400", "opcaoOrdenacao": "01"},
                 opcao_visualizar="1",
                 opcao_exportar="2",  # Salvar, nao Gerar CSV.
+                download_em_serie=True,  # O Promax reutiliza o nome .inf.
             ),
             unidades_alvo,
         )

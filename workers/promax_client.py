@@ -349,6 +349,9 @@ class PromaxClient:
             reference_date=reference_date,
         )
 
+    def import_coordenadas_012012_csvs(self, *, job_id: str, lease_token: str, files: Mapping[str, bytes], reference_date: str | None = None) -> dict[str, Any]:
+        return self._import_csv_batch(path="/api/internal/promax/coordenadas-012012/import", job_id=job_id, lease_token=lease_token, files=files, reference_date=reference_date)
+
     def import_documentacao_csvs(
         self,
         *,

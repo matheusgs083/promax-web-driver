@@ -374,3 +374,19 @@ def test_worker_runner_terminates_process_after_maximum_runtime():
     assert result.status == "failed"
     assert "tempo limite" in str(result.error).lower()
     taskkill.assert_called()
+
+
+def test_worker_envia_csv_012012_para_importacao_automatica(monkeypatch):
+    from unittest.mock import Mock
+    config = WorkerConfig(api_url="http://localhost", token="x", worker_id="w", driver_dir=str(PROJECT_ROOT), python_executable=sys.executable, lease_seconds=960)
+    client = Mock()
+    worker = PromaxWorker(config=config, client=client, runner=Mock())
+    captured = {}
+    def intercept(*args, **kwargs):
+        captured.update(kwargs)
+    monkeypatch.setattr(worker, "_import_csv_folder_if_needed", intercept)
+    worker._import_012012_coordenadas_if_needed({}, "job", "lease", Mock())
+    assert captured["routine_id"] == "012012_BOT"
+    assert captured["folder_name"] == "012012 bot"
+    captured["importer"]({"012012_relatorio_400_2210003.csv": b"abc"}, "2026-11-26")
+    client.import_coordenadas_012012_csvs.assert_called_once_with(job_id="job", lease_token="lease", files={"012012_relatorio_400_2210003.csv": b"abc"}, reference_date="2026-11-26")

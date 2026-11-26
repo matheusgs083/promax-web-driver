@@ -79,6 +79,7 @@ class PedidoRelatorio:
     # padrao do loop_unidades: <nome_arquivo>_<codigo>.csv.
     nome_por_unidade: Callable[[str], str] | None = None
     opcao_exportar: str = "3"
+    download_em_serie: bool = False
 
 
 @dataclass(frozen=True)
@@ -184,10 +185,15 @@ def gerar_relatorio_http(
                     tracker.anotar(pedido.tracker_name, codigo, "ERRO SISTEMA", str(exc), time.time() - t0)
                     situacoes.append("falha")
                     continue
-                situacoes.append(
-                    fila.submit(_concluir, cliente, exportacao, destino, pedido, codigo, t0, tracker, logger)
-                )
-                logger.info("Unidade %s na fila de download; seguindo para a proxima.", codigo)
+                if pedido.download_em_serie:
+                    # Algumas rotinas reutilizam o mesmo nome temporario no servidor.
+                    # Conclua o download antes de gerar a proxima unidade.
+                    situacoes.append(_concluir(cliente, exportacao, destino, pedido, codigo, t0, tracker, logger))
+                else:
+                    situacoes.append(
+                        fila.submit(_concluir, cliente, exportacao, destino, pedido, codigo, t0, tracker, logger)
+                    )
+                    logger.info("Unidade %s na fila de download; seguindo para a proxima.", codigo)
             situacoes = [s.result() if hasattr(s, "result") else s for s in situacoes]
     finally:
         try:

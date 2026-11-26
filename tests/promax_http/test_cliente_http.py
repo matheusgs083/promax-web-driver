@@ -696,8 +696,8 @@ def test_visualizar_e_salvar_envia_opcao_2(cliente, promax, tmp_path):
     promax.tela_resultado = ('<form name=form1 method=post><input type=hidden name=SessionID value=abc>'
                              '<input type=hidden name=opcao value=1><input type=hidden name=relatorio value=XYZ>'
                              '<button name=salvar onclick="Salvar()">Salvar</button></form>')
-    promax.resposta_frame9 = "<script>window.open('../tmp/rels/cliente.txt');</script>"
-    promax.arquivos["cliente.txt"] = b"1;CLIENTE\n2;OUTRO\n"
+    promax.resposta_frame9 = "<script>window.open('../tmp/rels/cliente.inf');</script>"
+    promax.arquivos["cliente.inf"] = b"1;CLIENTE\n2;OUTRO\n"
     cliente.login("F7367", "segredo")
     rotina = cliente.abrir_rotina("03030718")
     arquivo = cliente.exportar_csv(rotina, {"codRelatorio": "400", "opcaoOrdenacao": "01"}, tmp_path / "012012_2210003.csv", opcao_visualizar="1", opcao_exportar="2")
