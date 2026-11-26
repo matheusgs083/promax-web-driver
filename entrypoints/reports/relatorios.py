@@ -501,6 +501,7 @@ def main(
                     quebra1="25",
                     quebra2="36",
                     quebra3="37",
+                    itens="s",  # itens trazem produto/qtde para a ocupacao por peso
                     data_inicial=inicio_liga,
                     data_final=fim_liga,
                     nome_arquivo=_liga_nome_mensal("03.02.37", unidade_alvo, liga_mes_referencia),
@@ -526,8 +527,9 @@ def main(
     def tarefa_030237_Giro(unidades_alvo=None):
         janela = menu_page.acessar_rotina("030237")
         page = Relatorio030237Page(janela.driver, janela.handle_menu)
-        page.subpasta_download = "030237 Giro"
-        page.tracker_name = "Rotina 030237 Giro"
+        # Mantém os parâmetros do Giro, mas a carga é consumida pelo Bot Zap.
+        page.subpasta_download = "030237 bot" if report_group.key == "bot_zap" else "030237 Giro"
+        page.tracker_name = "Rotina 030237 com itens"
         resultado = page.gerar_relatorio(
             unidade=unidades_alvo,
             quebra1="14",
@@ -933,7 +935,7 @@ def main(
         return _gerar_http(
             _pedido_liga_mensal(
                 "030237", "03.02.37", "Rotina 030237", "03.02.37 - Entregas",
-                campos_030237(quebra1="25", quebra2="36", quebra3="37", data_inicial=inicio_liga, data_final=fim_liga),
+                campos_030237(quebra1="25", quebra2="36", quebra3="37", itens="S", data_inicial=inicio_liga, data_final=fim_liga),
             ),
             unidades_alvo,
         )
@@ -1063,10 +1065,11 @@ def main(
         )
 
     def tarefa_030237_giro_http(unidades_alvo=None):
+        pasta_saida = "030237 bot" if report_group.key == "bot_zap" else "030237 Giro"
         return _gerar_http(
             _pedido_030237(
-                "030237 Giro",
-                "Rotina 030237 Giro",
+                pasta_saida,
+                "Rotina 030237 com itens",
                 f"{mes_atual}-{ano_atual} nomeUnidade030237",
                 quebra1="14",
                 itens="S",
@@ -1972,6 +1975,7 @@ def main(
             os.path.join(str(pasta_intermediaria), "020304 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\020304",
             os.path.join(str(pasta_intermediaria), "031120 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\031120",
             os.path.join(str(pasta_intermediaria), "03114902 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\03114902",
+            os.path.join(str(pasta_intermediaria), "030237 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\030237",
 
 
         }

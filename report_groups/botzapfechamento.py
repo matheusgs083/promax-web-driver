@@ -34,11 +34,6 @@ REPORT_GROUP = {
             "output_folders": ["030237"],
         },
         {
-            "id": "030237_GIRO",
-            "name": "Rotina 030237 Giro",
-            "output_folders": ["030237 Giro"],
-        },
-        {
             "id": "020220",
             "name": "Rotina 020220",
             "output_folders": ["020220"],

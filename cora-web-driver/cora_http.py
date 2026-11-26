@@ -250,8 +250,11 @@ class ClienteCora:
             self.log(f"Pedindo a grade de estoque de {filial.get('name', codigo)} ({data_grade:%d/%m/%Y}) ...")
             self.api("POST", f"{API_ESTOQUE}/reports/stock-products:csv", corpo)
             prefixo = f"STOCK_PRODUCT-{data_grade:%Y%m%d}-{empresa}{codigo}-"
-            nome = f"ESTOQUE_{nome_revenda(filial)}_{data_grade:%Y%m%d}"
+            # Nome fixo por revenda, sem data: cada download substitui o anterior,
+            # e a pasta guarda só a grade mais recente de cada revenda.
+            nome = f"ESTOQUE_{nome_revenda(filial)}"
             arquivo = self._baixar_do_gerenciador(prefixo, inicio, pasta, espera, intervalo, nome=nome)
+            _apagar_estoques_com_data(pasta, nome)
             arquivos.append({
                 "code": str(codigo),
                 "name": str(filial.get("name") or nome_revenda(filial)),
@@ -317,6 +320,17 @@ def pedido_csv(modelo: dict, data_entrega: date) -> dict:
 
 
 _PALAVRAS_GENERICAS = {"PAU", "BRASIL", "FILIAL", "MATRIZ", "BEBIDAS", "DISTRIBUIDORA", "LTDA", "ME", "EPP", "SA", "DE", "DA", "DO"}
+
+
+def _apagar_estoques_com_data(pasta: Path, nome: str) -> None:
+    """Apaga as grades antigas da revenda salvas com data no nome (ESTOQUE_PATOS_20261120.csv)."""
+    padrao = re.compile(rf"^{re.escape(nome)}_\d{{8}}\.csv$", re.IGNORECASE)
+    for antigo in pasta.glob(f"{nome}_*.csv"):
+        if padrao.match(antigo.name):
+            try:
+                antigo.unlink()
+            except OSError:
+                pass
 
 
 def nome_revenda(filial: dict) -> str:

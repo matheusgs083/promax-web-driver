@@ -40,6 +40,14 @@ def _preco_informado(value: Any) -> str:
     return formatar_ttv(f"{price:.2f}".replace(".", ","))
 
 
+# Operação da 03.01.04: 1 = venda (padrão); 2 = bonificação, que não leva preço.
+OPERACOES = {"1", "2"}
+
+
+def _operacao(order: dict[str, Any]) -> str:
+    return str(order.get("operacao") or "1").strip()
+
+
 def _load(path: str) -> dict[str, Any]:
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -60,6 +68,8 @@ def _load(path: str) -> dict[str, Any]:
             raise ValueError(f"Pedido {index}: produto inválido ou repetido.")
         if any(not isinstance(item.get("quantidade"), int) or item["quantidade"] < 1 for item in items):
             raise ValueError(f"Pedido {index}: quantidade deve ser inteira e maior que zero.")
+        if _operacao(order) not in OPERACOES:
+            raise ValueError(f"Pedido {index}: operação deve ser 1 (venda) ou 2 (bonificação).")
         for item in items:
             _preco_informado(item.get("preco"))
     return payload
@@ -75,7 +85,8 @@ def _groups(orders: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]
 
 def _prepare_order(digitacao: Digitacao, order: dict[str, Any], conditions: set[str]) -> dict[str, Any]:
     digitacao.enviar("11", "Vendedor", {"cdVendedor": str(order["vendedor"])})
-    digitacao.enviar("4", "Operação", {"cdOperacao": "1"})
+    operacao = _operacao(order)
+    digitacao.enviar("4", "Operação", {"cdOperacao": operacao})
     digitacao.informar_cliente(str(order["cliente"]))
     explicitly_requested = str(order.get("cond_pagto") or "").strip().zfill(3) if str(order.get("cond_pagto") or "").strip() else ""
     standard = str(digitacao.form.get("cdCondicaoPagto") or "").strip()
@@ -99,7 +110,8 @@ def _prepare_order(digitacao: Digitacao, order: dict[str, Any], conditions: set[
     for source in order["itens"]:
         product = str(source["produto"])
         qty = str(source["quantidade"])
-        requested_price = _preco_informado(source.get("preco"))
+        # Bonificação usa o preço da tabela do Promax: nunca manda TTV.
+        requested_price = "" if operacao == "2" else _preco_informado(source.get("preco"))
         digitacao.form.update({"codProduto": product, "qtPedida": qty, "valorTTV": requested_price, "idUnidade": "N", "vlAliquota": "", "vlFCI": "", "itensLista": "".join(item_lista(item) for item in accepted), "carregando": "1"})
         response = digitacao.enviar("7", "Adicionar item")
         if "AdicionaLista" not in response:

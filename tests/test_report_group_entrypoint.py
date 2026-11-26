@@ -277,7 +277,7 @@ def test_bot_zap_geo_routines_use_single_download_without_unit_loop(monkeypatch,
             relatorios.data_ontem_formatada,
         ),
         (
-            "giro",
+            "bot_zap",
             "030237_GIRO",
             "Relatorio030237Page",
             "data_inicial",

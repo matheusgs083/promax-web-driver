@@ -48,5 +48,10 @@ REPORT_GROUP = {
             "name": "Rotina 03114902 Geo Bot",
             "output_folders": ["03114902 bot"],
         },
+        {
+            "id": "030237_GIRO",
+            "name": "Rotina 030237 com itens",
+            "output_folders": ["030237 bot"],
+        },
     ],
 }

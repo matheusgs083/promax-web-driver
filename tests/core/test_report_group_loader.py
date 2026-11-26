@@ -55,7 +55,9 @@ def test_loads_all_repository_report_groups_without_importing_manifests():
         "020304 bot",
         "031120 bot",
         "03114902 bot",
+        "030237 bot",
     )
+    assert groups["giro"].routine_ids == ("030237_GIRO", "020220_GIRO")
     assert groups["liga_entrega"].routine_ids == (
         "030224_RESUMO_LIGA",
         "030805_LIGA",
@@ -96,7 +98,6 @@ def test_loads_all_repository_report_groups_without_importing_manifests():
         "0512",
         "150501",
         "030237",
-        "030237_GIRO",
         "020220",
         "140506",
         "120606",
@@ -110,7 +111,6 @@ def test_loads_all_repository_report_groups_without_importing_manifests():
         "0512",
         "150501",
         "030237",
-        "030237 Giro",
         "020220",
         "140506",
         "120606",

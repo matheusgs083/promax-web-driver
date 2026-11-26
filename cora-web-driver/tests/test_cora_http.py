@@ -153,12 +153,32 @@ def test_grade_de_estoque_pede_por_filial_e_baixa(tmp_path):
                           agora=lambda: datetime(2026, 11, 19, 11, 10, 30, tzinfo=timezone.utc))
     cliente.login("u", "s")
     arquivos = cliente.baixar_grade_estoque(date(2026, 11, 19), tmp_path, filiais=["747530"])
-    assert [a.name for a in arquivos] == ["ESTOQUE_PATOS_20261119.csv"]
+    assert [a.name for a in arquivos] == ["ESTOQUE_PATOS.csv"]
     assert arquivos[0].read_bytes().startswith(b"codigo;produto")
     metodo, url, _, corpo = falso.pedidos[4]
     assert metodo == "POST" and url.endswith("/reports/stock-products:csv")
     assert json.loads(corpo) == {"movementDate": "2026-11-19", "company": {"branch": {"code": 747530}, "code": 2221},
                                  "grid": 0, "productCodes": [], "reserve": "TODAS"}
+
+
+def test_grade_de_estoque_substitui_o_arquivo_e_apaga_os_antigos_com_data(tmp_path):
+    (tmp_path / "ESTOQUE_PATOS.csv").write_bytes(b"velho")
+    (tmp_path / "ESTOQUE_PATOS_20261120.csv").write_bytes(b"dia 20")
+    (tmp_path / "ESTOQUE_PATOS_20261121.csv").write_bytes(b"dia 21")
+    (tmp_path / "ESTOQUE_SUME_20261121.csv").write_bytes(b"outra revenda")
+    falso = Falso(_login_ok() + [
+        (200, FILIAIS, None),
+        (202, "", None),
+        (200, {"data": [_estoque(2)]}, None),
+        (200, {"link": "https://blob/estoque.csv?sig=1"}, None),
+        (200, b"codigo;produto\n347;SUKITA\n", None),
+    ])
+    cliente = ClienteCora(falso, log=lambda m: None, dormir=lambda s: None,
+                          agora=lambda: datetime(2026, 11, 19, 11, 10, 30, tzinfo=timezone.utc))
+    cliente.login("u", "s")
+    cliente.baixar_grade_estoque(date(2026, 11, 19), tmp_path, filiais=["747530"])
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ESTOQUE_PATOS.csv", "ESTOQUE_SUME_20261121.csv"]
+    assert (tmp_path / "ESTOQUE_PATOS.csv").read_bytes().startswith(b"codigo;produto")
 
 
 def test_grade_de_estoque_filial_inexistente_lista_as_disponiveis(tmp_path):
