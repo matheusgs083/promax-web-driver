@@ -9,6 +9,16 @@ REPORT_GROUP = {
             "output_folders": ["012012 bot"],
         },
         {
+            "id": "01200147_BOT",
+            "name": "Rotina 01200147 Motoristas",
+            "output_folders": ["01200147 bot"],
+        },
+        {
+            "id": "01200148_BOT",
+            "name": "Rotina 01200148 Ajudantes",
+            "output_folders": ["01200148 bot"],
+        },
+        {
             "id": "120601_BOT",
             "name": "Rotina 120601 Bot",
             "output_folders": ["120601 bot"],

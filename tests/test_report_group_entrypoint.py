@@ -758,3 +758,40 @@ def test_012012_bot_http_publica_arquivos_por_unidade(monkeypatch, tmp_path):
     assert (pedido.rotina, pedido.campos["codRelatorio"], pedido.campos["opcaoOrdenacao"], pedido.opcao_exportar) == ("012012", "400", "01", "2")
     assert captured["gerar"]["unidades_alvo"] == ["2210003"]
     assert captured["publication_plan"].mapping[str(tmp_path / "012012 bot")].endswith(r"Bot Zap\012012")
+
+
+@pytest.mark.parametrize(
+    ("routine_id", "routine_code", "folder", "filename"),
+    [
+        ("01200147_BOT", "01200147", "01200147 bot", "01200147_motoristas.csv"),
+        ("01200148_BOT", "01200148", "01200148 bot", "01200148_ajudantes.csv"),
+    ],
+)
+def test_0120_colaboradores_bot_http_baixa_csv_por_unidade(
+    monkeypatch, tmp_path, routine_id, routine_code, folder, filename
+):
+    captured = {}
+
+    def fake_run(_self, **kwargs):
+        captured.update(kwargs)
+        return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
+
+    def fake_gerar(_sessao, pedido, **kwargs):
+        captured["pedido"] = pedido
+        captured["gerar"] = kwargs
+        return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
+
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
+    monkeypatch.setattr(relatorios, "gerar_relatorio_http", fake_gerar)
+    monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
+    monkeypatch.delenv("PROMAX_HTTP_GRUPOS", raising=False)
+
+    relatorios.main(profile="bot_zap", routines=[routine_id], units=["2210003"], publish=True)
+    captured["tasks"][routine_id].runner()
+
+    pedido = captured["pedido"]
+    assert (pedido.rotina, pedido.subpasta, pedido.nome_arquivo, pedido.campos) == (
+        routine_code, folder, filename, {"opcaoRel": "2"}
+    )
+    assert captured["gerar"]["unidades_alvo"] == ["2210003"]
+    assert captured["publication_plan"].mapping[str(tmp_path / folder)].endswith(rf"Bot Zap\{routine_code}")

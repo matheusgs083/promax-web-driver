@@ -679,6 +679,45 @@ def main(
             unidades_alvo,
         )
 
+    def _tarefa_0120_colaboradores_bot_http(
+        *,
+        rotina: str,
+        tracker_name: str,
+        subpasta: str,
+        nome_arquivo: str,
+        unidades_alvo=None,
+    ):
+        """Baixa o cadastro de colaboradores ordenado por matrícula."""
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina=rotina,
+                tracker_name=tracker_name,
+                subpasta=subpasta,
+                nome_arquivo=nome_arquivo,
+                # As duas rotinas só exigem a classificação; "2" é Numérica.
+                campos={"opcaoRel": "2"},
+            ),
+            unidades_alvo,
+        )
+
+    def tarefa_01200147_motoristas_bot_http(unidades_alvo=None):
+        return _tarefa_0120_colaboradores_bot_http(
+            rotina="01200147",
+            tracker_name="Rotina 01200147 Motoristas",
+            subpasta="01200147 bot",
+            nome_arquivo="01200147_motoristas.csv",
+            unidades_alvo=unidades_alvo,
+        )
+
+    def tarefa_01200148_ajudantes_bot_http(unidades_alvo=None):
+        return _tarefa_0120_colaboradores_bot_http(
+            rotina="01200148",
+            tracker_name="Rotina 01200148 Ajudantes",
+            subpasta="01200148 bot",
+            nome_arquivo="01200148_ajudantes.csv",
+            unidades_alvo=unidades_alvo,
+        )
+
     def tarefa_0105070402_bot_http(unidades_alvo=None):
         # Como no Edge: uma geracao so, na unidade da sessao (o relatorio nao e por unidade).
         return _gerar_ph_http(
@@ -1321,6 +1360,8 @@ def main(
 
     rotinas_http = {
         "012012_BOT": tarefa_012012_bot_http,
+        "01200147_BOT": tarefa_01200147_motoristas_bot_http,
+        "01200148_BOT": tarefa_01200148_ajudantes_bot_http,
         "0105070402_BOT": tarefa_0105070402_bot_http,
         "030206_BOT": tarefa_030206_bot_http,
         "120601_BOT": tarefa_120601_bot_http,
@@ -1896,9 +1937,13 @@ def main(
         [routine.id for routine in selected_routines],
         set(rotinas_http),
     )
-    # A 012012 foi implementada exclusivamente por HTTP, independentemente da
-    # configuração das demais rotinas do grupo.
-    rotinas_http_ativas.update(r.id for r in selected_routines if r.id == "012012_BOT")
+    # Os cadastros 01.20.01 são implementados exclusivamente por HTTP,
+    # independentemente da configuração das demais rotinas do grupo.
+    rotinas_http_ativas.update(
+        r.id
+        for r in selected_routines
+        if r.id in {"012012_BOT", "01200147_BOT", "01200148_BOT"}
+    )
     somente_http = bool(rotinas_http_ativas) and len(rotinas_http_ativas) == len(selected_routines)
     if rotinas_http_ativas:
         logger.info(
@@ -1996,6 +2041,8 @@ def main(
             os.path.join(str(pasta_intermediaria), "031120 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\031120",
             os.path.join(str(pasta_intermediaria), "03114902 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\03114902",
             os.path.join(str(pasta_intermediaria), "030237 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\030237",
+            os.path.join(str(pasta_intermediaria), "01200147 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\01200147",
+            os.path.join(str(pasta_intermediaria), "01200148 bot"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\Bot Zap\01200148",
 
 
         }
