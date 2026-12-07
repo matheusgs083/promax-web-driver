@@ -15,6 +15,7 @@ from core.config.report_group_loader import (
 
 EXPECTED_GROUPS = {
     "adf",
+    "app_estoque",
     "bot_zap",
     "botzapfechamento",
     "cora_critica",
@@ -61,6 +62,8 @@ def test_loads_all_repository_report_groups_without_importing_manifests():
         "030237 bot",
     )
     assert groups["giro"].routine_ids == ("030237_GIRO", "020220_GIRO")
+    assert groups["app_estoque"].routine_ids == ("020502_APP_ESTOQUE", "030509_APP_ESTOQUE", "030519_APP_ESTOQUE", "031805_APP_ESTOQUE", "021103_APP_ESTOQUE")
+    assert groups["app_estoque"].output_folders == ("02.05.02", "03.05.09", "03.05.19", "03.18.05", "02.11.03")
     assert groups["liga_entrega"].routine_ids == (
         "030224_RESUMO_LIGA",
         "030805_LIGA",

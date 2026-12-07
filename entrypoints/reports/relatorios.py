@@ -41,6 +41,12 @@ from promax_http.receitas import (
     campos_020220,
     campos_020304,
     campos_020502,
+    campos_020502_app_estoque,
+    campos_021103,
+    campos_030509,
+    campos_030519,
+    campos_031805,
+    periodo_031805_mes_atual,
     campos_030224,
     campos_030206,
     campos_030111,
@@ -73,6 +79,10 @@ from pages.reports.relatorio_0512_page import Relatorio0512Page
 from pages.reports.relatorio_150501_page import Relatorio150501Page
 from pages.reports.relatorio_020220_page import Relatorio020220Page
 from pages.reports.relatorio_020502_page import Relatorio020502Page
+from pages.reports.relatorio_021103_page import Relatorio021103Page
+from pages.reports.relatorio_030509_page import Relatorio030509Page
+from pages.reports.relatorio_030519_page import Relatorio030519Page
+from pages.reports.relatorio_031805_page import Relatorio031805Page
 from pages.reports.relatorio_140506_page import Relatorio140506Page
 from pages.reports.relatorio_140501_page import Relatorio140501Page
 from pages.reports.relatorio_120606_page import Relatorio120606Page
@@ -126,6 +136,7 @@ mes_ano_atual = hoje.strftime("%m/%Y")
 data_hoje_arquivo = hoje.strftime("%d-%m-%Y")
 data_ontem_formatada = ontem.strftime("%d/%m/%Y")
 data_hoje_formatada = hoje.strftime("%d/%m/%Y")
+data_30_dias_atras_formatada = (hoje - timedelta(days=30)).strftime("%d/%m/%Y")
 data_duas_semanas_atras_formatada = (hoje - timedelta(days=14)).strftime("%d/%m/%Y")
 primeiro_dia_mes_atual = hoje.replace(day=1).strftime("%d/%m/%Y")
 primeiro_dia_mes_atual_traco = hoje.replace(day=1).strftime("%d-%m-%Y")
@@ -1091,6 +1102,84 @@ def main(
             unidades_alvo,
         )
 
+    def tarefa_020502_app_estoque_http(unidades_alvo=None):
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina="020502",
+                tracker_name="Rotina 02.05.02 APP ESTOQUE",
+                subpasta="02.05.02",
+                nome_arquivo="02.05.02.csv",
+                campos=campos_020502_app_estoque(data_atual=data_hoje_formatada),
+            ),
+            unidades_alvo,
+        )
+
+    def tarefa_030509_app_estoque_http(unidades_alvo=None):
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina="030509",
+                tracker_name="Rotina 03.05.09 APP ESTOQUE",
+                subpasta="03.05.09",
+                nome_arquivo="03.05.09.csv",
+                campos=campos_030509(
+                    periodo_inicial=mes_ano_passado,
+                    periodo_final=mes_ano_atual,
+                ),
+            ),
+            unidades_alvo,
+        )
+
+    def tarefa_030519_app_estoque_http(unidades_alvo=None):
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina="030519",
+                tracker_name="Rotina 03.05.19 APP ESTOQUE",
+                subpasta="03.05.19",
+                nome_arquivo="03.05.19.csv",
+                campos=campos_030519(
+                    data_inicial=data_30_dias_atras_formatada,
+                    data_final=data_hoje_formatada,
+                ),
+            ),
+            unidades_alvo,
+        )
+
+    def tarefa_021103_app_estoque_http(unidades_alvo=None):
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina="021103",
+                tracker_name="Rotina 02.11.03 APP ESTOQUE",
+                subpasta="02.11.03",
+                nome_arquivo="02.11.03.csv",
+                campos=campos_021103(),
+            ),
+            unidades_alvo,
+        )
+
+    def tarefa_031805_app_estoque_http(unidades_alvo=None):
+        periodo = periodo_031805_mes_atual(hoje.date())
+        if periodo is None:
+            return ExecutionResult(
+                status=ExecutionStatus.BUSINESS_FAILURE,
+                message=(
+                    "03.18.05 não executada: no primeiro dia do mês o intervalo "
+                    "do mês atual é inválido; arquivo anterior preservado."
+                ),
+                retry=False,
+                metadata={"preservou_arquivo_anterior": True, "motivo": "intervalo_mes_atual_invalido"},
+            )
+        data_inicial, data_final = periodo
+        return _gerar_http(
+            PedidoRelatorio(
+                rotina="031805",
+                tracker_name="Rotina 03.18.05 APP ESTOQUE",
+                subpasta="03.18.05",
+                nome_arquivo="03.18.05.csv",
+                campos=campos_031805(data_inicial=data_inicial, data_final=data_final),
+            ),
+            unidades_alvo,
+        )
+
     def _pedido_030237(subpasta, tracker_name, nome_arquivo, **receita):
         return PedidoRelatorio(
             rotina="030237",
@@ -1390,6 +1479,11 @@ def main(
         "0512": tarefa_0512_http,
         "150501": tarefa_150501_http,
         "020502": tarefa_020502_http,
+        "020502_APP_ESTOQUE": tarefa_020502_app_estoque_http,
+        "030509_APP_ESTOQUE": tarefa_030509_app_estoque_http,
+        "030519_APP_ESTOQUE": tarefa_030519_app_estoque_http,
+        "021103_APP_ESTOQUE": tarefa_021103_app_estoque_http,
+        "031805_APP_ESTOQUE": tarefa_031805_app_estoque_http,
         "030237_GIRO": tarefa_030237_giro_http,
         "030237_ENTRADA": tarefa_030237_entrada_http,
         "020220_AUDITOOL": tarefa_020220_auditool_http,
@@ -1413,6 +1507,101 @@ def main(
         )
         page.fechar_e_voltar()
         return resultado
+
+    def tarefa_020502_app_estoque(unidades_alvo=None):
+        janela = menu_page.acessar_rotina("020502")
+        page = Relatorio020502Page(janela.driver, janela.handle_menu)
+        page.subpasta_download = "02.05.02"
+        page.tracker_name = "Rotina 02.05.02 APP ESTOQUE"
+        try:
+            return page.gerar_relatorio(
+                unidade=unidades_alvo,
+                opcao_rel="1",
+                listar_produtos=True,
+                listar_vasilhames_garrafeiras=False,
+                tipo_data="E",
+                periodo_inicial=data_hoje_formatada,
+                periodo_final=data_hoje_formatada,
+                mercadoria_inicial="0",
+                mercadoria_final="9999999",
+                armazem_inicial="1",
+                armazem_final="1",
+                deposito_inicial="1",
+                deposito_final="1",
+                nome_arquivo="02.05.02.csv",
+            )
+        finally:
+            page.fechar_e_voltar()
+
+    def tarefa_030509_app_estoque(unidades_alvo=None):
+        janela = menu_page.acessar_rotina("030509")
+        page = Relatorio030509Page(janela.driver, janela.handle_menu)
+        page.subpasta_download = "03.05.09"
+        page.tracker_name = "Rotina 03.05.09 APP ESTOQUE"
+        try:
+            return page.gerar_relatorio(
+                unidade=unidades_alvo,
+                periodo_inicial=mes_ano_passado,
+                periodo_final=mes_ano_atual,
+                nome_arquivo="03.05.09.csv",
+            )
+        finally:
+            page.fechar_e_voltar()
+
+    def tarefa_030519_app_estoque(unidades_alvo=None):
+        janela = menu_page.acessar_rotina("030519")
+        page = Relatorio030519Page(janela.driver, janela.handle_menu)
+        page.subpasta_download = "03.05.19"
+        page.tracker_name = "Rotina 03.05.19 APP ESTOQUE"
+        try:
+            return page.gerar_relatorio(
+                unidade=unidades_alvo,
+                data_inicial=data_30_dias_atras_formatada,
+                data_final=data_hoje_formatada,
+                nome_arquivo="03.05.19.csv",
+            )
+        finally:
+            page.fechar_e_voltar()
+
+    def tarefa_021103_app_estoque(unidades_alvo=None):
+        janela = menu_page.acessar_rotina("021103")
+        page = Relatorio021103Page(janela.driver, janela.handle_menu)
+        page.subpasta_download = "02.11.03"
+        page.tracker_name = "Rotina 02.11.03 APP ESTOQUE"
+        try:
+            return page.gerar_relatorio(
+                unidade=unidades_alvo,
+                nome_arquivo="02.11.03.csv",
+            )
+        finally:
+            page.fechar_e_voltar()
+
+    def tarefa_031805_app_estoque(unidades_alvo=None):
+        periodo = periodo_031805_mes_atual(hoje.date())
+        if periodo is None:
+            return ExecutionResult(
+                status=ExecutionStatus.BUSINESS_FAILURE,
+                message=(
+                    "03.18.05 não executada: no primeiro dia do mês o intervalo "
+                    "do mês atual é inválido; arquivo anterior preservado."
+                ),
+                retry=False,
+                metadata={"preservou_arquivo_anterior": True, "motivo": "intervalo_mes_atual_invalido"},
+            )
+        data_inicial, data_final = periodo
+        janela = menu_page.acessar_rotina("031805")
+        page = Relatorio031805Page(janela.driver, janela.handle_menu)
+        page.subpasta_download = "03.18.05"
+        page.tracker_name = "Rotina 03.18.05 APP ESTOQUE"
+        try:
+            return page.gerar_relatorio(
+                unidade=unidades_alvo,
+                data_inicial=data_inicial,
+                data_final=data_final,
+                nome_arquivo="03.18.05.csv",
+            )
+        finally:
+            page.fechar_e_voltar()
 
     def tarefa_140501(unidades_alvo=None):
         janela = menu_page.acessar_rotina("140501")
@@ -1908,6 +2097,11 @@ def main(
         "030237_ESTOQUE": tarefa_030237_estoque,
         "030237_ENTRADA": tarefa_030237_entrada,
         "020502": tarefa_020502,
+        "020502_APP_ESTOQUE": tarefa_020502_app_estoque,
+        "030509_APP_ESTOQUE": tarefa_030509_app_estoque,
+        "030519_APP_ESTOQUE": tarefa_030519_app_estoque,
+        "021103_APP_ESTOQUE": tarefa_021103_app_estoque,
+        "031805_APP_ESTOQUE": tarefa_031805_app_estoque,
         "140506": tarefa_140506,
         "140501": tarefa_140501,
         "120606": tarefa_120606,
@@ -2025,6 +2219,11 @@ def main(
             os.path.join(str(pasta_intermediaria), "020220 Giro"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Giro\Fato\02.02.20",
             os.path.join(str(pasta_intermediaria), "030237 Estoque"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\GERÊNCIA\Relatorios\03.02.37\2026",
             os.path.join(str(pasta_intermediaria), "020502"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\GERÊNCIA\Relatorios\02.05.02",
+            os.path.join(str(pasta_intermediaria), "02.05.02"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\02.05.02",
+            os.path.join(str(pasta_intermediaria), "03.05.09"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.05.09",
+            os.path.join(str(pasta_intermediaria), "03.05.19"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.05.19",
+            os.path.join(str(pasta_intermediaria), "02.11.03"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\02.11.03",
+            os.path.join(str(pasta_intermediaria), "03.18.05"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.18.05",
             os.path.join(str(pasta_intermediaria), "140506"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
             os.path.join(str(pasta_intermediaria), "140501"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
             os.path.join(str(pasta_intermediaria), "120606"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",

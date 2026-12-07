@@ -7,6 +7,8 @@ guardado no rastro em logs/promax_http/.
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 from promax_http.ph import PedidoCsvPh
 
 # 03.02.37 (PW02099R) -- funcoes Carrega(num) e Habilita(num) da tela.
@@ -112,6 +114,121 @@ def campos_020502(
     if periodo_final:
         campos["periodoFinal"] = periodo_final
     return campos
+
+
+# 02.05.02 (PW03064R) -- variante exclusiva do APP ESTOQUE. Mantém a
+# rotina genérica separada e fixa os filtros diários solicitados.
+def campos_020502_app_estoque(*, data_atual: str) -> dict[str, str | None]:
+    campos = campos_020502(
+        opcao_rel="1",
+        listar_produtos=True,
+        listar_vasilhames_garrafeiras=False,
+        tipo_data="E",
+        periodo_inicial=data_atual,
+        periodo_final=data_atual,
+    )
+    campos.update(
+        cdArmazemInicial="1",
+        cdArmazemFinal="1",
+        cdDepositoInicial="1",
+        cdDepositoFinal="1",
+    )
+    return campos
+
+
+# 03.05.09 (PW02160R) -- Preco Medio. A classificacao Geral habilita campo1
+# (Geral) e a consolidacao UNB; os demais campos seguem o script da tela.
+def campos_030509(*, periodo_inicial: str, periodo_final: str) -> dict[str, str | None]:
+    return {
+        "opcaoRel": "01",
+        "periodoInicial": periodo_inicial,
+        "periodoFinal": periodo_final,
+        "campo1Inicial": "0",
+        "campo1Final": "99999",
+        "campo2Inicial": "",
+        "campo2Final": "",
+        "tipoMarcaInicial": "0",
+        "tipoMarcaFinal": "99",
+        "embalagemInicial": "0",
+        "embalagemFinal": "999",
+        "produtoInicial": "0",
+        "produtoFinal": "9999999",
+        "fatorConversao": "C",
+        "consideraCarreto": "S",
+        "quebraPagina": None,
+        "totalizaEmbalagem": None,
+        "consolidaProduto": None,
+        "cdVisao": "",
+        "tpConsolidacao": "1",
+    }
+
+
+# 03.05.19 (PW02169R) -- Resumo fisico das saidas. A quebra Geral desabilita a
+# quebra 2; as preferencias ficam desmarcadas, conforme a tela de origem.
+def campos_030519(*, data_inicial: str, data_final: str) -> dict[str, str | None]:
+    return {
+        "quebra1": "1",
+        "quebra1Inicial": None,
+        "quebra1Final": None,
+        "quebra2": None,
+        "quebra2Inicial": None,
+        "quebra2Final": None,
+        "dataInicial": data_inicial,
+        "dataFinal": data_final,
+        "linhaMarcaInicial": "0",
+        "linhaMarcaFinal": "999",
+        "tipoMarcaInicial": "0",
+        "tipoMarcaFinal": "999",
+        "embalagemInicial": "0",
+        "embalagemFinal": "999",
+        "expGMR": None,
+        "totEmbalagem": None,
+        "quebraPagina": None,
+        "agendamento": None,
+        "idAgruparTelevendas": None,
+        "idData2v": None,
+        "statusNota": "E",
+        "totais": "B",
+        "devolucao": "T",
+        "converte": "N",
+        "cdVisao": "",
+        "tpConsolidacao": "1",
+        "idVisaoMultiCdd": "G",
+        "idSelecaoMultiCdd": "T",
+    }
+
+
+# 03.18.05 (PW02609R) -- Relatorio de reposicao. A classificacao Externa
+# preserva as situacoes de solicitacao e nota fiscal marcadas na tela.
+def campos_031805(*, data_inicial: str, data_final: str) -> dict[str, str | None]:
+    return {
+        "opcaoRel": "3",
+        "dtReposicaoInicial": data_inicial,
+        "dtReposicaoFinal": data_final,
+        "cdClienteInicial": "0",
+        "cdClienteFinal": "9999999",
+        "cdSolicitacaoInicial": "0",
+        "cdSolicitacaoFinal": "999999",
+        "nrNotaFiscalInicial": "0",
+        "nrNotaFiscalFinal": "999999999",
+        "idPendentes": "S",
+        "idAprovadas": "S",
+        "idReprovadas": "S",
+        "idNotaEmitida": "S",
+        "idNotaPendenteEmiss": "S",
+        "idConverteHecto": None,
+        "idGerarCsvQlikview": None,
+        "idZeSeller": None,
+    }
+
+
+def periodo_031805_mes_atual(referencia: date) -> tuple[str, str] | None:
+    """Primeiro dia do mes ate ontem, sem trocar para o mes anterior no dia 1."""
+    inicio = referencia.replace(day=1)
+    fim = referencia - timedelta(days=1)
+    if inicio > fim:
+        return None
+    return inicio.strftime("%d/%m/%Y"), fim.strftime("%d/%m/%Y")
 
 
 # 02.02.20 (PW03004R) -- TipoMarca(), AlteraData() e script de carga da tela.
@@ -533,6 +650,12 @@ def campos_031702(
 # 1..99 vem do script de carga.
 def campos_020304() -> dict[str, str | None]:
     return {}
+
+
+# 02.11.03 (PW03017R) -- Relatorio de validade de estoque. A tela possui
+# somente Grade/Armazem, sem periodo ou preferencias.
+def campos_021103() -> dict[str, str | None]:
+    return {"cdArmazem": "1"}
 
 
 # 03.11.20 (PW02227R) -- Mapas. HabilitaCheckbox()/TrataArmazem() da classificacao
