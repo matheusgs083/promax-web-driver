@@ -38,6 +38,7 @@ _ATRIBUICAO = re.compile(
     r"""document\.all(?:\.(\w+)|\s*\(\s*['"](\w+)['"]\s*\))\s*\.value\s*=\s*([^;\n]+);"""
 )
 _LITERAL = re.compile(r"""\s*(?:'[^']*'|"[^"]*"|-?\d+(?:[.,]\d+)?)\s*""")
+_FORMATA_CAMPO = re.compile(r"""\bFormataCampo\s*\(\s*(['"])(?P<valor>.*?)\1""")
 
 
 _IF = re.compile(r"\bif\s*\(")
@@ -136,9 +137,19 @@ def valores_da_resposta(texto: str, campos: dict[str, str] | None = None) -> dic
     texto = podar_ramos(texto or "", campos)
     valores: dict[str, str] = {}
     for nome_a, nome_b, expressao in _ATRIBUICAO.findall(texto or ""):
+        nome = nome_a or nome_b
+        campo_formatado = _FORMATA_CAMPO.search(expressao)
+        if campo_formatado:
+            valores[nome] = campo_formatado.group("valor")
+            continue
         partes = expressao.split("+")
         if all(_LITERAL.fullmatch(p) for p in partes):
-            valores[nome_a or nome_b] = "".join(p.strip().strip("'\"") for p in partes)
+            valor = "".join(p.strip().strip("'\"") for p in partes)
+            # Quando uma condição não pôde ser resolvida, o texto ainda traz
+            # a limpeza do ramo alternativo. Ela não pode apagar um valor
+            # concreto que a resposta já carregou para o mesmo campo.
+            if valor or nome not in valores or not valores[nome]:
+                valores[nome] = valor
     return valores
 
 

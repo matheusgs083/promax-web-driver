@@ -386,6 +386,7 @@ def gerar_arquivo_dvs_http(
                 rotina = cliente.trocar_unidade(rotina, codigo)
                 instante = time.time()
                 cliente.visualizar(rotina, pedido.campos_da_unidade(codigo))
+                logger.info("Procurando o arquivo da %s (%s) no DVS ...", pedido.rotina, codigo)
                 achado = pedido.localizar(busca, codigo, instante)
                 while achado is None and time.time() - instante < espera:
                     logger.info("... aguardando o arquivo da %s (%s) no DVS", pedido.rotina, codigo)

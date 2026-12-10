@@ -7,24 +7,25 @@ from selenium.common.exceptions import UnexpectedAlertPresentException
 from selenium.webdriver.common.by import By
 
 from pages.reports.relatorio_030805_page import Relatorio030805Page
+from promax_http.receitas import PREFIXO_DVS_1706
+
+LIGA_NOMES_1706 = {
+    "0640001": "SOUSA", "0640002": "ITAPORANGA", "2210003": "PATOS", "2210004": "SUME",
+    "3480005": "GUARABIRA", "3610006": "BRUMADO", "3610007": "BARRA", "3610008": "CACULE",
+}
 
 
 class Relatorio1706Page(Relatorio030805Page):
     """17.06 (PW02468R): gera o INF de indicadores no DVS do Promax."""
 
     FRAME_ROTINA = 1
+    # Nome fixo do INF: id_<puxada 10 digitos><filial 4 digitos>1111111111.inf.
+    # Algumas revendas publicam o CSV id_NOCRIPTO...; por isso a captura usa o
+    # prefixo (PUXADA), a parte estavel do nome.
+    DVS_PREFIX_BY_UNIT = dict(PREFIXO_DVS_1706)
     DVS_INF_BY_UNIT = {
-        # Puxada da revenda + sufixo da filial + marcador fixo do Promax.
-        "2210003": ("PATOS", "id_000074753000031111111111.inf"),
-        "2210004": ("SUME", "id_000074754800041111111111.inf"),
-    }
-    # A 17.06 não mantém um nome estável para todas as revendas.  Patos
-    # normalmente gera o INF conhecido acima, enquanto Sumé pode publicar o
-    # CSV com o prefixo NOCRIPTO e um sufixo de data/hora.  O prefixo é a
-    # parte estável e permite usar a mesma captura direta no DVS da 03.08.05.
-    DVS_PREFIX_BY_UNIT = {
-        "2210003": "0000747530",
-        "2210004": "0000747548",
+        codigo: (LIGA_NOMES_1706[codigo], f"id_{prefixo}{codigo[-4:]}1111111111.inf")
+        for codigo, prefixo in PREFIXO_DVS_1706.items()
     }
 
     def gerar_relatorio(

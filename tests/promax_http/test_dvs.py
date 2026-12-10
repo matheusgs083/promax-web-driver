@@ -67,3 +67,15 @@ def test_busca_por_prefixo_usa_a_listagem_http_quando_nao_ha_rede():
     origem, _ = BuscaDvs(http, URL, Logger()).por_prefixo("0000747530", desde=0)
 
     assert origem == f"http:{alvo}"
+
+
+def test_busca_por_prefixo_na_rede_so_le_o_arquivo_do_prefixo(tmp_path, monkeypatch):
+    (tmp_path / "id_000074753000031111111111.inf").write_bytes(b"PATOS")
+    (tmp_path / "id_000074754800041111111111.inf").write_bytes(b"SUME")
+    (tmp_path / "outro_0000747530.txt").write_bytes(b"x")
+    busca = BuscaDvs(HttpFalso({}), URL, Logger())
+    monkeypatch.setattr(busca, "pasta_rede", tmp_path)
+
+    origem, conteudo = busca.por_prefixo("0000747530", desde=0)
+
+    assert conteudo == b"PATOS" and origem.endswith("id_000074753000031111111111.inf")

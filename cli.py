@@ -30,6 +30,10 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "lancamento-grade": ("entrypoints.processes.lancamento_grade_020105", "Lanca a grade de inventario na rotina 020105."),
     "lancamento-grade-020304": ("entrypoints.processes.lancamento_grade_020304", "Lança a grade da 020301 para o estoque 020304."),
     "digitacao-030104": ("entrypoints.processes.digitacao_030104", "Digita pedidos da 03.01.04 por HTTP."),
+    "nota-fiscal-diversas": (
+        "entrypoints.processes.nota_fiscal_diversas",
+        "Emite Nota Fiscal Diversas (PW02072C) por HTTP a partir de um job.",
+    ),
 }
 REPORT_CATALOG_COMMAND = "catalogo-relatorios"
 
@@ -110,6 +114,10 @@ def build_parser() -> argparse.ArgumentParser:
             command_parser.add_argument("--arquivo", required=True, help="JSON com os pedidos a digitar.")
             command_parser.add_argument("--unidade", default=None)
             command_parser.add_argument("--nao-salvar", action="store_true")
+            command_parser.add_argument("--job-id", default="")
+        elif nome == "nota-fiscal-diversas":
+            command_parser.add_argument("--arquivo", required=True, help="JSON da nota gravado pelo worker.")
+            command_parser.add_argument("--unidade", default=None)
             command_parser.add_argument("--job-id", default="")
 
     subparsers.add_parser(
@@ -199,6 +207,7 @@ def main_cli() -> int:
         "lancamento-grade",
         "lancamento-grade-020304",
         "digitacao-030104",
+        "nota-fiscal-diversas",
     }
     if args.command in {"relatorios", "fechamento"}:
         kwargs = {
@@ -253,6 +262,8 @@ def main_cli() -> int:
         kwargs = {"arquivo": args.arquivo, "unidade": args.unidade, "job_id": args.job_id}
     elif args.command == "digitacao-030104":
         kwargs = {"arquivo": args.arquivo, "unidade": args.unidade, "salvar": not args.nao_salvar, "job_id": args.job_id}
+    elif args.command == "nota-fiscal-diversas":
+        kwargs = {"arquivo": args.arquivo, "unidade": args.unidade, "job_id": args.job_id}
     try:
         result = normalize_execution_result(module.main(**kwargs))
     except ValueError as exc:

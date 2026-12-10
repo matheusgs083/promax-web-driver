@@ -11,6 +11,7 @@ from core.execution.entrypoint_helpers import (
 )
 from core.observability.logger import get_logger
 from core.config.project_paths import DATA_DIR, LOGS_DIR
+from core.files.nomes_relatorios import nome_arquivo_0512
 from core.services.publication_service import PublicationPlan
 from core.observability.relatorio_execucao import tracker
 from core.services.report_orchestration_service import ReportOrchestrationService, RoutineTask
@@ -175,7 +176,7 @@ def main(
             opcao_rel="11",
             ano=ano_atual,
             id_converte_hecto=True,
-            nome_arquivo=f"0512 {ano_atual} nomeUnidade0512",
+            nome_arquivo=nome_arquivo_0512(ano_atual),
         )
         page.fechar_e_voltar()
         return resultado
@@ -361,7 +362,7 @@ def main(
 
     def tarefa_0512_http(unidades_alvo=None):
         return _gerar_http(_pedido(
-            "0512", "Rotina 0512", "", f"0512 {ano_atual} nomeUnidade0512",
+            "0512", "Rotina 0512", "", nome_arquivo_0512(ano_atual),
             campos_0512(opcao_rel="11", ano=ano_atual, converte_hecto=True),
         ), unidades_alvo)
 

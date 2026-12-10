@@ -17,6 +17,7 @@ from core.execution.entrypoint_helpers import (
 from core.execution.execution_result import ExecutionResult, ExecutionStatus
 from core.observability.logger import get_logger
 from core.config.project_paths import DATA_DIR, LOGS_DIR
+from core.files.nomes_relatorios import nome_arquivo_0512
 from core.services.publication_service import PublicationPlan
 from core.observability.relatorio_execucao import tracker
 from core.services.report_orchestration_service import ReportOrchestrationService, RoutineTask
@@ -231,8 +232,14 @@ def _normalize_list(values):
 
 
 LIGA_UNIDADE_NOMES = {
+    "0640001": "SOUSA",
+    "0640002": "ITAPORANGA",
     "2210003": "PATOS",
     "2210004": "SUME",
+    "3480005": "GUARABIRA",
+    "3610006": "BRUMADO",
+    "3610007": "BARRA",
+    "3610008": "CACULE",
 }
 
 LIGA_MESES_ABREV = {
@@ -263,6 +270,17 @@ def _liga_mes_abrev(ref: date | None = None) -> str:
 
 def _liga_nome_mensal(rotina: str, codigo_unidade, ref: date | None = None) -> str:
     return f"{rotina}_{_liga_nome_unidade(codigo_unidade)}_{_liga_mes_abrev(ref)}.csv"
+
+
+# 17.06: o Promax grava um .inf que ja e o CSV do BI. A higienizacao e so trocar
+# a extensao e salvar como <UNIDADE>_<MES>.csv na pasta que o Power BI le.
+SUBPASTA_1706_MES = os.path.join("17.06", "17.06 - BI - MES")
+
+
+def _nome_1706_mes(codigo_unidade, data_inicial: str) -> str:
+    """data_inicial dd/mm/aaaa -> PATOS_DEZ.csv"""
+    mes = int(str(data_inicial)[3:5])
+    return f"{_liga_nome_unidade(codigo_unidade)}_{LIGA_MESES_ABREV[mes]}.csv"
 
 
 def _liga_nome_diario(codigo_unidade, data_ref: date) -> str:
@@ -478,7 +496,7 @@ def main(
             opcao_rel="11",
             ano=ano_atual,
             id_converte_hecto=True,
-            nome_arquivo=f"05,12 {ano_atual} nomeUnidade0512",
+            nome_arquivo=nome_arquivo_0512(ano_atual),
         )
         page.fechar_e_voltar()
         return resultado
@@ -1016,8 +1034,7 @@ def main(
         )
 
     def tarefa_030805_liga_http(unidades_alvo=None):
-        # Igual ao Edge: uma geracao por data de entrega anterior e por unidade;
-        # Barra e Caculé ficam de fora (sem permissao na 03.08.05).
+        # Igual ao Edge: uma geracao por data de entrega anterior e por unidade.
         dias = list(liga_030805_datas_entrega)
         if not dias:
             return False, f"Nenhuma data de entrega para a 030805 no periodo {liga_030805_base_start} a {liga_030805_base_end}"
@@ -1034,7 +1051,6 @@ def main(
                     localizar=lambda busca, codigo, instante, data_texto=data_texto: busca.por_nome(
                         nome_dvs_030805(data=data_texto, unidade=codigo), instante
                     ),
-                    unidade_permitida=lambda codigo: codigo not in {"3610006", "3610008"},
                 ),
                 unidades_alvo,
             ))
@@ -1050,18 +1066,17 @@ def main(
             referencia_1706 = requested_end or requested_start or (hoje.date() - timedelta(days=1))
             inicio_1706 = referencia_1706.replace(day=1).strftime("%d/%m/%Y")
             fim_1706 = referencia_1706.strftime("%d/%m/%Y")
-        ano_mes = f"{inicio_1706[6:10]}_{inicio_1706[3:5]}"
         return _gerar_dvs_http(
             PedidoArquivoDvs(
                 rotina="1706",
                 tracker_name="Rotina 17.06 Indicadores BI",
-                subpasta="17.06",
+                subpasta=SUBPASTA_1706_MES,
                 campos_da_unidade=lambda codigo: campos_1706(
                     unidade=codigo, data_inicial=inicio_1706, data_final=fim_1706
                 ),
-                nome_final_da_unidade=lambda codigo: f"17.06_{_liga_nome_unidade(codigo)}_{ano_mes}.inf",
+                nome_final_da_unidade=lambda codigo: _nome_1706_mes(codigo, inicio_1706),
                 localizar=lambda busca, codigo, instante: busca.por_prefixo(PREFIXO_DVS_1706[codigo], instante),
-                # Como no Edge: so as unidades com arquivo DVS conhecido (Patos e Sumé).
+                # So as unidades com PUXADA conhecida (prefixo do arquivo no DVS).
                 unidade_permitida=lambda codigo: codigo in PREFIXO_DVS_1706,
             ),
             unidades_alvo,
@@ -1296,7 +1311,7 @@ def main(
                 rotina="0512",
                 tracker_name="Rotina 0512",
                 subpasta="",
-                nome_arquivo=f"05,12 {ano_atual} nomeUnidade0512",
+                nome_arquivo=nome_arquivo_0512(ano_atual),
                 campos=campos_0512(opcao_rel="11", ano=ano_atual, converte_hecto=True),
             ),
             unidades_alvo,
@@ -1799,7 +1814,6 @@ def main(
         unidades = _unidades_liga_relatorio(
             page,
             unidades_alvo,
-            bloqueadas={"3610006", "3610008"},
             rotina="030805",
         )
         for data_ref in dias:
@@ -1826,7 +1840,7 @@ def main(
     def tarefa_1706_bi_indicadores(unidades_alvo=None):
         janela = menu_page.acessar_rotina("1706")
         page = Relatorio1706Page(janela.driver, janela.handle_menu)
-        page.subpasta_download = "17.06"
+        page.subpasta_download = SUBPASTA_1706_MES
         page.tracker_name = "Rotina 17.06 Indicadores BI"
         unidades = _unidades_liga_relatorio(page, unidades_alvo, rotina="17.06 Indicadores BI")
         unidades_nao_mapeadas = [unit for unit in unidades if unit not in Relatorio1706Page.DVS_INF_BY_UNIT]
@@ -1848,6 +1862,7 @@ def main(
                     unidade=unidade_alvo,
                     data_inicial=inicio_1706,
                     data_final=fim_1706,
+                    nome_arquivo=_nome_1706_mes(unidade_alvo, inicio_1706),
                 ))
         finally:
             page.fechar_e_voltar()
@@ -2257,6 +2272,7 @@ def main(
             os.path.join(str(pasta_intermediaria), "03.11.49.02"): os.path.join(liga_entrega_relatorios_dir, "03.11.49.02"),
             os.path.join(str(pasta_intermediaria), "03.11.49.02 Mensal"): os.path.join(liga_entrega_relatorios_dir, "03.11.49.02 Mensal"),
             os.path.join(str(pasta_intermediaria), "17.06"): os.path.join(liga_entrega_relatorios_dir, "17.06"),
+            os.path.join(str(pasta_intermediaria), SUBPASTA_1706_MES): os.path.join(liga_entrega_relatorios_dir, SUBPASTA_1706_MES),
             os.path.join(str(pasta_intermediaria), "03.02.37 - Entregas"): os.path.join(liga_entrega_relatorios_dir, "03.02.37 - Entregas"),
         }
     selected_output_folders = tuple(

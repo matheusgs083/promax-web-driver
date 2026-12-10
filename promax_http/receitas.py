@@ -775,7 +775,17 @@ def nome_dvs_030805(*, data: str, unidade: str) -> str:
 # 17.06 (PW02468R) -- Indicadores BI. Tambem grava no DVS (id_<puxada><filial>...inf).
 # O robo do Edge escolhe a unidade (VerificaOpcao desmarca "Info Filiais" e
 # desabilita o grupo), digita as faixas com zeros e marca "Desempenho".
-PREFIXO_DVS_1706 = {"2210003": "0000747530", "2210004": "0000747548"}
+# Prefixo = PUXADA da revenda (dRevendas) com 10 digitos.
+PREFIXO_DVS_1706 = {
+    "0640001": "0000487570",  # Sousa
+    "0640002": "0000820288",  # Itaporanga
+    "2210003": "0000747530",  # Patos
+    "2210004": "0000747548",  # Sume
+    "3480005": "0001036580",  # Guarabira
+    "3610006": "0001044303",  # Brumado
+    "3610007": "0001044591",  # Barra
+    "3610008": "0001045180",  # Cacule
+}
 
 
 def campos_1706(*, unidade: str, data_inicial: str, data_final: str) -> dict[str, str | None]:

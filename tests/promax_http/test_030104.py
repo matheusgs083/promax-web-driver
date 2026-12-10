@@ -30,6 +30,32 @@ def test_condicao_com_campo_da_tela_usa_o_valor_atual():
     assert html.alertas(podar_ramos(js, {"cdOperacao": "33"})) == ["Mapa de transferencia"]
 
 
+def test_valores_da_resposta_le_formata_campo_do_promax():
+    js = (
+        "document.parentWindow.parent.rotina.document.all ( 'codCFO' ).value = "
+        "document.parentWindow.parent.rotina .FormataCampo( '5920', '9999', 'valor' );\n"
+        "document.parentWindow.parent.rotina.document.all ( 'codCFONovo' ).value = "
+        "document.parentWindow.parent.rotina .FormataCampo( '04060', '99999', 'valor' );\n"
+        "document.parentWindow.parent.rotina.document.all ( 'codCTO' ).value = "
+        "document.parentWindow.parent.rotina .FormataCampo( '00406', '99999', 'valor' );"
+    )
+
+    assert valores_da_resposta(js) == {
+        "codCFO": "5920",
+        "codCFONovo": "04060",
+        "codCTO": "00406",
+    }
+
+
+def test_valores_da_resposta_nao_sobrescreve_item_carregado_por_limpeza_de_ramo_nao_executado():
+    js = (
+        "document.all('nomeLista').value = 'PALLET PBR1';\n"
+        "if( variavel_desconhecida ){ document.all('nomeLista').value = ''; }"
+    )
+
+    assert valores_da_resposta(js) == {"nomeLista": "PALLET PBR1"}
+
+
 def test_condicao_desconhecida_mantem_os_dois_ramos():
     js = "if( x > 1 ){ alert('a'); } else { alert('b'); }"
     assert podar_ramos(js) == js
