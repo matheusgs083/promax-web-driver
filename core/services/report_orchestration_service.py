@@ -32,6 +32,9 @@ class ReportOrchestrationService:
         self.iniciar_sessao = iniciar_sessao
         self.executar_tarefa_com_retry = executar_tarefa_com_retry
         self.encerrar_sessao = encerrar_sessao
+        # Resultado da primeira tentativa de cada rotina, atualizado quando a
+        # repescagem automatica resolve as unidades que falharam.
+        self._resultados_por_tarefa: dict[str, ExecutionResult] = {}
 
     def run(
         self,
@@ -76,6 +79,15 @@ class ReportOrchestrationService:
 
             if automatic_repescagem:
                 automatic_result = self.executar_repescagem_automatica(tasks)
+                if run_initial_execution and self._resultados_por_tarefa:
+                    # A repescagem substitui o resultado da rotina que ela
+                    # resolveu. Sem isso, a falha da primeira tentativa
+                    # continuava valendo e o job cancelava a publicacao
+                    # mesmo com todas as unidades baixadas.
+                    execution_result = self._merge_results(
+                        *self._resultados_por_tarefa.values(),
+                        success_message=f"{len(tasks)} rotina(s) executada(s) com sucesso.",
+                    )
                 execution_result = self._merge_results(
                     execution_result,
                     automatic_result,
@@ -179,11 +191,13 @@ class ReportOrchestrationService:
             return ExecutionResult(status=ExecutionStatus.SUCCESS, message=mensagem)
 
         self.logger.info("================ FASE: EXECUCAO DAS ROTINAS ================")
+        self._resultados_por_tarefa = {}
         resultados: list[ExecutionResult] = []
         for task in tasks.values():
             resultado = self.executar_tarefa_com_retry(task.name, lambda runner=task.runner: runner())
             if isinstance(resultado, ExecutionResult):
                 resultados.append(resultado)
+                self._resultados_por_tarefa[task.key] = resultado
 
         if not resultados:
             return ExecutionResult(
@@ -206,22 +220,37 @@ class ReportOrchestrationService:
         self.logger.info("================ FASE: REPESCAGEM AUTOMATICA ===============")
         self.logger.info(f"Falhas detectadas! Iniciando retentativas: {falhas_por_rotina}")
 
+        resolvidas = 0
         for key, unidades_com_erro in falhas_por_rotina.items():
             task = tasks[key]
             if unidades_com_erro == ["TODAS"] or len(unidades_com_erro) == 0:
                 self.logger.info(f">>> Retentando {task.name} para TODAS as unidades")
-                self.executar_tarefa_com_retry(f"{task.name} (REPESCAGEM)", lambda runner=task.runner: runner())
-                continue
-
-            self.logger.info(f">>> Retentando {task.name} apenas para as unidades: {unidades_com_erro}")
-            self.executar_tarefa_com_retry(
-                f"{task.name} (REPESCAGEM)",
-                lambda runner=task.runner, unidades=unidades_com_erro: runner(unidades),
-            )
+                resultado = self.executar_tarefa_com_retry(
+                    f"{task.name} (REPESCAGEM)", lambda runner=task.runner: runner()
+                )
+            else:
+                self.logger.info(f">>> Retentando {task.name} apenas para as unidades: {unidades_com_erro}")
+                resultado = self.executar_tarefa_com_retry(
+                    f"{task.name} (REPESCAGEM)",
+                    lambda runner=task.runner, unidades=unidades_com_erro: runner(unidades),
+                )
+            if isinstance(resultado, ExecutionResult) and resultado.ok and key in self._resultados_por_tarefa:
+                anterior = self._resultados_por_tarefa[key]
+                if not anterior.ok:
+                    self._resultados_por_tarefa[key] = ExecutionResult(
+                        status=ExecutionStatus.SUCCESS,
+                        message=f"{task.name}: falhas resolvidas na repescagem automatica. {resultado.message}",
+                        metadata=anterior.metadata,
+                    )
+                    resolvidas += 1
+                    self.logger.info(f"{task.name}: repescagem resolveu as falhas da primeira tentativa.")
 
         return ExecutionResult(
             status=ExecutionStatus.SUCCESS,
-            message=f"Repescagem automatica executada para {len(falhas_por_rotina)} rotina(s).",
+            message=(
+                f"Repescagem automatica executada para {len(falhas_por_rotina)} rotina(s); "
+                f"{resolvidas} resolvida(s)."
+            ),
         )
 
     def executar_repescagem_manual(

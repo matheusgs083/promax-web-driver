@@ -153,13 +153,19 @@ class Processo020105Page(RotinaPage):
             self.wait_for_js_condition(
                 "var codigo=document.getElementsByName('cdItem')[0];"
                 "var descricao=document.getElementsByName('dsItem')[0];"
-                "var campos=['qtPallet','qtLastro','qtCaixa','qtUnidade']"
-                ".map(function(nome){ return document.getElementsByName(nome)[0]; });"
+                # Sem Array.map/some: a rotina roda no modo IE legado, onde
+                # esses métodos não existem e o script falharia em silêncio.
+                "var nomes=['qtPallet','qtLastro','qtCaixa','qtUnidade'];"
+                "var algumHabilitado=false;"
+                "for(var i=0;i<nomes.length;i++){"
+                "var el=document.getElementsByName(nomes[i])[0];"
+                "if(el && !el.disabled){ algumHabilitado=true; }"
+                "}"
                 "var carregando=document.getElementsByName('idCarregando')[0];"
                 "return (!carregando || String(carregando.value) !== '1')"
                 " && !!codigo && !!descricao"
                 " && String(descricao.value || '').replace(/^\\s+|\\s+$/g,'') !== ''"
-                " && campos.some(function(el){ return !!el && !el.disabled; });",
+                " && algumHabilitado;",
                 timeout=timeout,
                 description=f"020105 item {codigo} carregado",
             )

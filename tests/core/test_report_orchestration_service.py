@@ -250,3 +250,81 @@ def test_run_protege_artefatos_quando_execucao_falha(monkeypatch):
 
 
 
+
+
+def _servico_com_repescagem(resultados_por_chamada, tracker, publicacoes):
+    chamadas = iter(resultados_por_chamada)
+
+    service = ReportOrchestrationService(
+        logger=DummyLogger(),
+        tracker=tracker,
+        iniciar_sessao=lambda: None,
+        executar_tarefa_com_retry=lambda nome, funcao: (funcao(), next(chamadas))[1],
+        encerrar_sessao=lambda: None,
+    )
+    service.publicar = lambda plano: publicacoes.append(plano) or ExecutionResult(
+        status=ExecutionStatus.SUCCESS, message="publicado"
+    )
+    return service
+
+
+def _run_protegido(service, tarefas, tmp_path, monkeypatch):
+    import core.services.report_download_service as downloads
+    import core.services.report_orchestration_service as orquestracao
+
+    ok = ExecutionResult(status=ExecutionStatus.SUCCESS, message="ok")
+    monkeypatch.setattr(orquestracao, "higienizar_relatorios_intermediarios", lambda *_a, **_k: ok)
+    monkeypatch.setattr(orquestracao, "exportar_tracker_csv", lambda *_a, **_k: ok)
+    monkeypatch.setattr(downloads, "ativar_pool_downloads", lambda **_k: None)
+    monkeypatch.setattr(downloads, "aguardar_downloads_pendentes", lambda: ok)
+    monkeypatch.setattr(downloads, "desativar_pool_downloads", lambda: None)
+    return service.run(
+        tasks=tarefas,
+        tracker_output_dir=tmp_path,
+        intermediate_dir=tmp_path,
+        publication_plan="plano",
+        automatic_repescagem=True,
+        protect_artifacts_on_failure=True,
+    )
+
+
+def test_repescagem_que_resolve_as_falhas_libera_a_publicacao(tmp_path, monkeypatch):
+    publicacoes = []
+    tracker = FakeTracker([{"Status": "ERRO SISTEMA", "Rotina": "Rotina 030237", "Unidade": "3610006"}])
+    service = _servico_com_repescagem(
+        [
+            ExecutionResult(status=ExecutionStatus.SUCCESS, message="8/8"),
+            ExecutionResult(status=ExecutionStatus.PARTIAL_SUCCESS, message="6/8"),
+            ExecutionResult(status=ExecutionStatus.SUCCESS, message="2/2"),
+        ],
+        tracker,
+        publicacoes,
+    )
+    tarefas = {
+        "031120": RoutineTask(key="031120", name="Rotina 031120", runner=lambda unidades=None: None),
+        "030237": RoutineTask(key="030237", name="Rotina 030237", runner=lambda unidades=None: None),
+    }
+
+    resultado = _run_protegido(service, tarefas, tmp_path, monkeypatch)
+
+    assert resultado.status == ExecutionStatus.SUCCESS
+    assert publicacoes == ["plano"]
+
+
+def test_repescagem_que_continua_parcial_mantem_a_protecao(tmp_path, monkeypatch):
+    publicacoes = []
+    tracker = FakeTracker([{"Status": "ERRO SISTEMA", "Rotina": "Rotina 030237", "Unidade": "3610006"}])
+    service = _servico_com_repescagem(
+        [
+            ExecutionResult(status=ExecutionStatus.PARTIAL_SUCCESS, message="6/8"),
+            ExecutionResult(status=ExecutionStatus.PARTIAL_SUCCESS, message="1/2"),
+        ],
+        tracker,
+        publicacoes,
+    )
+    tarefas = {"030237": RoutineTask(key="030237", name="Rotina 030237", runner=lambda unidades=None: None)}
+
+    resultado = _run_protegido(service, tarefas, tmp_path, monkeypatch)
+
+    assert resultado.status == ExecutionStatus.PARTIAL_SUCCESS
+    assert publicacoes == []
