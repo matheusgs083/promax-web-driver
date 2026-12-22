@@ -245,8 +245,12 @@ class PromaxWorker:
                 self.stop_event.wait(self.config.backoff_max_seconds)
                 continue
             except Exception:
+                # Antes isto derrubava o worker inteiro e ninguém o religava.
                 self._release_visual_lock()
-                raise
+                self.logger.exception("Erro inesperado ao buscar job na fila; o worker continua.")
+                self.stop_event.wait(backoff)
+                backoff = min(backoff * 2, self.config.backoff_max_seconds)
+                continue
 
             if job is None:
                 self._release_visual_lock()
@@ -254,6 +258,11 @@ class PromaxWorker:
                 continue
             try:
                 self._run_claimed_job(job)
+            except Exception:
+                # Uma falha no envio do resultado ou dos logs de um job não pode
+                # desligar o worker: registra e volta a buscar o próximo job.
+                self.logger.exception("Erro inesperado no job Promax; o worker continua.")
+                self.stop_event.wait(self.config.poll_interval_seconds)
             finally:
                 self._release_visual_lock()
 
@@ -2289,11 +2298,33 @@ def load_project_env(project_root: Path = PROJECT_ROOT) -> Path | None:
     return env_path
 
 
-def main() -> int:
+def _configure_logging() -> Path | None:
+    """Console e arquivo. Sem o arquivo, quando a janela fechava não sobrava
+    nenhum rastro de por que o worker tinha parado."""
+    from logging.handlers import RotatingFileHandler
+
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    log_path: Path | None = None
+    configured = os.environ.get("PROMAX_WORKER_LOG_FILE", "").strip()
+    try:
+        log_path = Path(configured).expanduser() if configured else Path(__file__).resolve().parents[1] / "logs" / "worker.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(log_path, maxBytes=5_000_000, backupCount=5, encoding="utf-8"))
+    except OSError:
+        log_path = None
     logging.basicConfig(
         level=os.environ.get("PROMAX_WORKER_LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        handlers=handlers,
+        force=True,
     )
+    return log_path
+
+
+def main() -> int:
+    log_path = _configure_logging()
+    if log_path is not None:
+        LOGGER.info("Log do worker em %s", log_path)
     load_project_env()
     instance_lock = acquire_single_instance_lock()
     if instance_lock is None:
@@ -2305,10 +2336,15 @@ def main() -> int:
         LOGGER.error("Configuracao invalida do worker Promax: %s", exc)
         return 2
 
+    LOGGER.info("Worker Promax iniciado (pid=%s).", os.getpid())
     try:
         worker.run_forever()
     except KeyboardInterrupt:
-        LOGGER.info("Worker Promax interrompido.")
+        LOGGER.info("Worker Promax interrompido (Ctrl+C ou janela fechada).")
+    except BaseException:
+        LOGGER.exception("Worker Promax encerrado por erro inesperado.")
+        raise
+    LOGGER.info("Worker Promax encerrado.")
     return 0
 
 
