@@ -267,19 +267,6 @@ class Processo03030702Page(RotinaPage):
         except Exception as e:
             self.logger.debug(f"03030702 | Aviso ao alternar para FRAME_ROTINA: {e}")
 
-    def _entrar_iframe_saida_nativo(self):
-        """Navega nativamente para o iFrameSaida através do Selenium."""
-        self._garantir_frame_rotina()
-        try:
-            self.driver.switch_to.frame("iFrameSaida")
-            return True
-        except Exception:
-            try:
-                self.driver.switch_to.frame(0)
-                return True
-            except Exception:
-                return False
-
     def _entrar_iframe_retorno_nativo(self):
         """Navega nativamente para o iFrameRetorno através do Selenium."""
         self._garantir_frame_rotina()
@@ -2367,24 +2354,6 @@ class Processo03030702Page(RotinaPage):
                 status=ExecutionStatus.TECHNICAL_FAILURE,
                 message=f"Falha ao salvar mapa: {str(e)}",
             )
-
-    def abrir_pix(self):
-        """Clica no botao PIX 100% via JS."""
-        self._garantir_frame_rotina()
-        script = self.JS_RECURSIVE_FRAME_FINDER + "var r = getRotinaWin(); if (r && typeof r.Pix === 'function') r.Pix();"
-        self.driver.execute_script(script)
-
-    def abrir_pgd(self):
-        """Clica no botao PGD 100% via JS."""
-        self._garantir_frame_rotina()
-        script = self.JS_RECURSIVE_FRAME_FINDER + "var r = getRotinaWin(); if (r && typeof r.Pgd === 'function') r.Pgd();"
-        self.driver.execute_script(script)
-
-    def abrir_recibos(self):
-        """Clica no botao Recibos 100% via JS."""
-        self._garantir_frame_rotina()
-        script = self.JS_RECURSIVE_FRAME_FINDER + "var r = getRotinaWin(); if (r && typeof r.Recibos === 'function') r.Recibos();"
-        self.driver.execute_script(script)
 
     def cancelar(self):
         """Clica no botao Cancelar 100% via JS."""

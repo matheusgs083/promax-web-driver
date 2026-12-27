@@ -37,7 +37,11 @@ _TRAVA_COND = re.compile(r"""cdCondicaoPagto['"]?\s*\)?\s*\.disabled\s*=\s*(true
 
 
 class Parada(Exception):
-    pass
+    """Digitacao interrompida. ``respostas`` traz os alertas do Promax, quando foi ele que recusou."""
+
+    def __init__(self, mensagem: str = "", respostas: list[str] | None = None) -> None:
+        super().__init__(mensagem)
+        self.respostas = list(respostas or [])
 
 
 def _js_pad(texto: str, tamanho: int, char: str = "0", esquerda: bool = True) -> str:
@@ -146,7 +150,7 @@ class Digitacao:
         self.log.info("opcao %-2s %-16s HTTP %s  campos=%d  alertas=%s  perguntas=%s",
                       opcao, nome, resposta.status, len(novos), alertas, perguntas)
         if parar_em_alerta and (alertas or perguntas):
-            raise Parada(f"{nome}: Promax respondeu {alertas or perguntas}")
+            raise Parada(f"{nome}: Promax respondeu {alertas or perguntas}", alertas or perguntas)
         return texto
 
     def informar_cliente(self, cliente: str) -> str:

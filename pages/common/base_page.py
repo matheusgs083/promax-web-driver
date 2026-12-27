@@ -32,9 +32,6 @@ class BasePage:
             self.logger.error(f"Erro ao escrever: {e}")
             raise
 
-    def switch_to_frame(self, locator):
-        self.wait.until(EC.frame_to_be_available_and_switch_to_it(locator))
-
     def switch_to_default_content(self):
         self.driver.switch_to.default_content()
 
@@ -52,21 +49,6 @@ class BasePage:
             return WebDriverWait(self.driver, timeout, poll_frequency=poll_frequency).until(_condition)
         except TimeoutException as exc:
             raise TimeoutException(f"Timeout aguardando {description}") from exc
-
-    def wait_for_element_value(self, locator, expected_value, timeout=10):
-        expected = str(expected_value)
-
-        def _condition(driver):
-            try:
-                value = driver.find_element(*locator).get_attribute("value")
-                return str(value).strip() == expected
-            except Exception:
-                return False
-
-        try:
-            return WebDriverWait(self.driver, timeout, poll_frequency=0.2).until(_condition)
-        except TimeoutException as exc:
-            raise TimeoutException(f"Timeout aguardando valor '{expected}' em {locator}") from exc
 
     def wait_for_window_count(self, expected_count, timeout=15):
         try:

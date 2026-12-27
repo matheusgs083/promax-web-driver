@@ -11,10 +11,9 @@ Referencias relacionadas:
 Arquivos principais:
 
 - `PROJECT_CONTEXT.md`
-- `code_review_tecnico.md`
-- `ATUALIZACOES_2026-03-23.md`
-- `plano_elevacao_nota_rpa.md`
-- `status_plano_melhoria.md`
+- `comandos_manuais.md`
+- `worker_remoto.md`
+- `030104_digitacao_http.md`
 
-A estrutura real de execucao do projeto agora fica em `entrypoints/`, com wrappers de compatibilidade mantidos na raiz.
+A estrutura real de execucao do projeto agora fica em `entrypoints/`, e a raiz guarda so `cli.py`, `mainWorker.py` e `mainMapeador.py`.
 

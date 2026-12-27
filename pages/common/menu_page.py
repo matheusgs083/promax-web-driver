@@ -170,30 +170,3 @@ class MenuPage(BasePage):
             WebDriverWait(self.driver, timeout, poll_frequency=0.1).until(_atalho_preenchido)
         except Exception as exc:
             raise RuntimeError(f"Falha ao confirmar preenchimento do atalho '{codigo_rotina}' via JS") from exc
-
-    def fazer_logoff(self):
-        self.logger.info("--- REALIZANDO LOGOFF ---")
-
-        self._entrar_no_frame_menu()
-
-        try:
-            btn_logoff = self.wait.until(EC.presence_of_element_located(self.LOCATOR_BTN_LOGOFF))
-
-            self.logger.info("Clicando no botão de Logoff via JS...")
-            self.driver.execute_script(self.JS_CLICK, btn_logoff)
-
-            try:
-                alert = self.wait_until(EC.alert_is_present(), timeout=2)
-                if alert:
-                    self.logger.info(f"Alerta de logoff detectado: {alert.text}")
-                    alert.accept()
-                    self.wait_for_no_alert(timeout=2)
-            except Exception:
-                pass
-
-            self.logger.info("Logoff acionado com sucesso.")
-        except Exception as e:
-            self.logger.critical(f"Falha ao tentar fazer logoff: {e}")
-            raise
-
-

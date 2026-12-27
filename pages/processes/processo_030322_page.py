@@ -392,54 +392,6 @@ class Processo030322Page(RotinaPage):
                 message=f"Falha ao visualizar a 030322: {exc}",
             )
 
-    def configurar_faturamento_automatico(self, **parametros) -> ExecutionResult:
-        resultado = self.preencher_parametros(**parametros)
-        if not resultado.ok:
-            return resultado
-
-        try:
-            self._entrar_formulario()
-            retorno = self.driver.execute_script(
-                """
-                window.confirm = function(){ return true; };
-                if (typeof msgbxNaoSim === 'function') {
-                    msgbxNaoSim = function(titulo, mensagem, sim, nao) {
-                        if (typeof sim === 'function') { sim(); }
-                        return true;
-                    };
-                }
-                if (typeof ConfigFatAutom === 'function') {
-                    ConfigFatAutom();
-                    return {acionado: 'ConfigFatAutom'};
-                }
-                if (document.form1) {
-                    document.form1.opcao.value = 2;
-                    if (typeof EnviarFormulario === 'function') {
-                        EnviarFormulario();
-                    } else {
-                        document.form1.submit();
-                    }
-                    return {acionado: 'submit_opcao_2'};
-                }
-                return {erro: 'form1 nao encontrado'};
-                """
-            )
-            alertas = self.lidar_com_alertas(tentativas=2, timeout=2, max_alertas=5)
-            return ExecutionResult(
-                status=ExecutionStatus.SUCCESS,
-                message="Configuracao de faturamento automatico da 030322 acionada.",
-                metadata={
-                    **(resultado.metadata or {}),
-                    "acao": retorno,
-                    "alertas_apos_acao": alertas,
-                },
-            )
-        except Exception as exc:
-            return ExecutionResult(
-                status=ExecutionStatus.TECHNICAL_FAILURE,
-                message=f"Falha ao configurar faturamento automatico da 030322: {exc}",
-            )
-
     def extrair_pagina_json(self) -> dict:
         self._entrar_formulario()
         return self.driver.execute_script(

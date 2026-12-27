@@ -19,7 +19,8 @@ Mapeamento atual:
 - `tools/`
   - utilitarios operacionais, como o mapeador
 
-Compatibilidade mantida:
+Sem comando no `cli.py`, rode direto pelo modulo (`python -m entrypoints.reports.relatorio_140510`):
 
-- os arquivos `main*.py` e `alterarCEMC.py` da raiz continuam existindo como wrappers de compatibilidade externa
+- `reports/relatorio_030312.py`, `reports/relatorio_140510.py`
+- `processes/mapa_030330.py`, `processes/extrair_logs_lote.py`
 

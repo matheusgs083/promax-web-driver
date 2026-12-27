@@ -32,7 +32,7 @@ def test_03114902_liga_uses_previous_day_on_first_day(monkeypatch, tmp_path):
     monkeypatch.setattr(relatorios, "hoje", datetime(2026, 10, 1))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenu())
     monkeypatch.setattr(relatorios, "Relatorio03114902Page", FakePage)
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(ReportOrchestrationService, "run", lambda _self, **kwargs: run_kwargs.update(kwargs) or ExecutionResult(ExecutionStatus.SUCCESS, "ok"))
 
     relatorios.main(profile="liga_entrega", routines=["03114902_BOT"], publish=False)
@@ -65,7 +65,7 @@ def test_030224_liga_uses_previous_day_on_first_day(monkeypatch, tmp_path):
     monkeypatch.setattr(relatorios, "hoje", datetime(2026, 10, 1))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenu())
     monkeypatch.setattr(relatorios, "Relatorio030224Page", FakePage)
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(ReportOrchestrationService, "run", lambda _self, **kwargs: run_kwargs.update(kwargs) or ExecutionResult(ExecutionStatus.SUCCESS, "ok"))
 
     relatorios.main(profile="liga_entrega", routines=["030224_RESUMO_LIGA"], units=["2210003"], publish=False)
@@ -98,7 +98,7 @@ def test_030224_liga_completes_closed_month_when_schedule_has_partial_dates(monk
     monkeypatch.setattr(relatorios, "hoje", datetime(2026, 11, 3))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenu())
     monkeypatch.setattr(relatorios, "Relatorio030224Page", FakePage)
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(ReportOrchestrationService, "run", lambda _self, **kwargs: run_kwargs.update(kwargs) or ExecutionResult(ExecutionStatus.SUCCESS, "ok"))
 
     relatorios.main(
@@ -141,7 +141,7 @@ def test_03114902_liga_fechamento_uses_previous_closed_month(monkeypatch, tmp_pa
     monkeypatch.setattr(relatorios, "hoje", datetime(2026, 10, 1))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenu())
     monkeypatch.setattr(relatorios, "Relatorio03114902Page", FakePage)
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(ReportOrchestrationService, "run", lambda _self, **kwargs: run_kwargs.update(kwargs) or ExecutionResult(ExecutionStatus.SUCCESS, "ok"))
 
     relatorios.main(profile="liga_entrega_fechamento", routines=["03114902_MENSAL_LIGA"], publish=False)
@@ -168,7 +168,7 @@ def test_entrypoint_selects_routine_and_output_from_group_without_browser(
     monkeypatch.setattr(
         relatorios,
         "settings",
-        SimpleNamespace(download_dir=tmp_path),
+        SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"),
     )
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
 
@@ -228,7 +228,7 @@ def test_bot_zap_geo_routines_use_single_download_without_unit_loop(monkeypatch,
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio020220Page", Fake020220Page)
     monkeypatch.setattr(relatorios, "Relatorio0105070402Page", Fake0105070402Page)
@@ -380,7 +380,7 @@ def test_missing_job_period_preserves_each_routine_configured_dates(
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, page_class_name, FakePage)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -422,7 +422,7 @@ def test_explicit_job_period_overrides_routine_configured_dates(monkeypatch, tmp
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio030237Page", FakePage)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -469,7 +469,7 @@ def test_030111_bot_is_registered_for_worker_catalog_and_runner(monkeypatch, tmp
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio030111Page", Fake030111Page)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -521,7 +521,7 @@ def test_031702_bot_is_registered_for_worker_catalog_and_runner(monkeypatch, tmp
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio031702Page", Fake031702Page)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -574,7 +574,7 @@ def test_020304_bot_is_registered_for_worker_catalog_and_runner(monkeypatch, tmp
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio020304Page", Fake020304Page)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -626,7 +626,7 @@ def test_031120_bot_uses_map_central_warehouse_defaults(monkeypatch, tmp_path):
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio031120Page", Fake031120Page)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -682,7 +682,7 @@ def test_03114902_bot_uses_single_geo_csv_for_all_operations(monkeypatch, tmp_pa
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(relatorios, "menu_page", FakeMenuPage())
     monkeypatch.setattr(relatorios, "Relatorio03114902Page", Fake03114902Page)
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
@@ -719,7 +719,7 @@ def test_liga_03114902_publishes_from_explicit_download_folder(monkeypatch, tmp_
         captured_run.update(kwargs)
         return ExecutionResult(ExecutionStatus.SUCCESS, "ok")
 
-    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path))
+    monkeypatch.setattr(relatorios, "settings", SimpleNamespace(download_dir=tmp_path, unidade_relatorios="PATOS"))
     monkeypatch.setattr(ReportOrchestrationService, "run", fake_run)
 
     result = relatorios.main(

@@ -163,19 +163,6 @@ def _datas_periodo(inicio: date, fim: date):
         atual += timedelta(days=1)
 
 
-def _dias_uteis_periodo(inicio: date, fim: date):
-    for atual in _datas_periodo(inicio, fim):
-        if atual.weekday() < 5:
-            yield atual
-
-
-def _ultimo_dia_util(ref: date) -> date:
-    atual = ref - timedelta(days=1)
-    while atual.weekday() >= 5:
-        atual -= timedelta(days=1)
-    return atual
-
-
 def _data_entrega_anterior_liga(ref: date) -> date:
     # A Liga consulta a entrega anterior: segunda busca sabado;
     # nos demais dias, busca o dia imediatamente anterior.
@@ -2232,13 +2219,13 @@ def main(
             os.path.join(str(pasta_intermediaria), "030237 Giro", f"{mes_atual}-{ano_atual} Barra.csv"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Giro\Fato\03.02.37\Total\{ano_atual}\07. Barra",
             os.path.join(str(pasta_intermediaria), "030237 Giro", f"{mes_atual}-{ano_atual} Caculé.csv"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Giro\Fato\03.02.37\Total\{ano_atual}\08. Caculé",
             os.path.join(str(pasta_intermediaria), "020220 Giro"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Giro\Fato\02.02.20",
-            os.path.join(str(pasta_intermediaria), "030237 Estoque"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\GERÊNCIA\Relatorios\03.02.37\2026",
+            os.path.join(str(pasta_intermediaria), "030237 Estoque"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\GERÊNCIA\Relatorios\03.02.37\{ano_atual}",
             os.path.join(str(pasta_intermediaria), "020502"): fr"\\dc01n\publico_patos\ADMINISTRATIVO\FINANCEIRO\GERÊNCIA\Relatorios\02.05.02",
-            os.path.join(str(pasta_intermediaria), "02.05.02"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\02.05.02",
-            os.path.join(str(pasta_intermediaria), "03.05.09"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.05.09",
-            os.path.join(str(pasta_intermediaria), "03.05.19"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.05.19",
-            os.path.join(str(pasta_intermediaria), "02.11.03"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\02.11.03",
-            os.path.join(str(pasta_intermediaria), "03.18.05"): fr"\\dc01n\publico_patos\REVENDA\SDPO 2026\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.18.05",
+            os.path.join(str(pasta_intermediaria), "02.05.02"): fr"\\dc01n\publico_patos\REVENDA\SDPO {ano_atual}\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\02.05.02",
+            os.path.join(str(pasta_intermediaria), "03.05.09"): fr"\\dc01n\publico_patos\REVENDA\SDPO {ano_atual}\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.05.09",
+            os.path.join(str(pasta_intermediaria), "03.05.19"): fr"\\dc01n\publico_patos\REVENDA\SDPO {ano_atual}\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.05.19",
+            os.path.join(str(pasta_intermediaria), "02.11.03"): fr"\\dc01n\publico_patos\REVENDA\SDPO {ano_atual}\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\02.11.03",
+            os.path.join(str(pasta_intermediaria), "03.18.05"): fr"\\dc01n\publico_patos\REVENDA\SDPO {ano_atual}\DPO\ARMAZÉM\Arquivos de Apoio\Power BI\APP ESTOQUES\03.18.05",
             os.path.join(str(pasta_intermediaria), "140506"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
             os.path.join(str(pasta_intermediaria), "140501"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",
             os.path.join(str(pasta_intermediaria), "120606"): fr"\\dc01n\PUBLICO\REVENDA\Power BI\Fluxo de Caixa\{ano_atual}\{mes_atual}. {nome_mes_atual}",

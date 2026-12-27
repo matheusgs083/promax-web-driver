@@ -63,61 +63,6 @@ class CoraCriticaPage:
         target = WebDriverWait(self.driver, timeout_seconds).until(visible_target)
         self.driver.execute_script("arguments[0].click();", target)
 
-    def _click_contains(self, text: str, timeout_seconds: float = 30.0) -> None:
-        clicked = self.driver.execute_script(
-            """
-            const wanted = arguments[0].toLocaleLowerCase();
-            const roots = [document];
-            const seen = new Set();
-            while (roots.length) {
-              const root = roots.shift();
-              if (!root || seen.has(root)) continue;
-              seen.add(root);
-              for (const el of root.querySelectorAll ? root.querySelectorAll('*') : []) {
-                const value = (el.innerText || el.textContent || '').trim().toLocaleLowerCase();
-                const target = value.includes(wanted)
-                  ? (el.matches?.('button,a,[role="button"]')
-                      ? el
-                      : el.closest?.('button,a,[role="button"]'))
-                  : null;
-                if (target && target.offsetParent !== null) {
-                  target.click();
-                  return true;
-                }
-                if (value.includes(wanted) && el.offsetParent !== null) matches.push(el);
-                if (el.shadowRoot) roots.push(el.shadowRoot);
-              }
-            }
-            matches.sort((a, b) => (a.innerText || a.textContent || '').length -
-              (b.innerText || b.textContent || '').length);
-            if (matches.length) {
-              const el = matches[0];
-              el.click();
-              return true;
-            }
-            return false;
-            """,
-            text,
-        )
-        if clicked:
-            return
-        target = WebDriverWait(self.driver, timeout_seconds).until(
-            lambda driver: next(
-                (
-                    element
-                    for element in driver.find_elements(
-                        By.XPATH,
-                        f"//button[contains(normalize-space(), {_xpath_literal(text)})]"
-                        f" | //a[contains(normalize-space(), {_xpath_literal(text)})]"
-                        f" | //*[@role='button' and contains(normalize-space(), {_xpath_literal(text)})]",
-                    )
-                    if element.is_displayed()
-                ),
-                False,
-            )
-        )
-        self.driver.execute_script("arguments[0].click();", target)
-
     def _switch_to_app_frame(self, timeout_seconds: float = 60.0) -> None:
         """Entra no iframe que contém as telas de consulta do Cora."""
         self.driver.switch_to.default_content()

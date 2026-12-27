@@ -225,15 +225,3 @@ class Relatorio030206Page(RotinaPage):
                 time.sleep(0.5)
             except Exception:
                 return aceitos
-
-    def _aguardar_e_fechar_popup_pre_download(self, alertas, timeout=60):
-        prazo = time.time() + timeout
-        while time.time() < prazo:
-            tamanho_antes = len(alertas)
-            self._aceitar_alertas_pendentes(alertas)
-            if len(alertas) > tamanho_antes:
-                return True
-            time.sleep(0.5)
-
-        self.logger.warning("Popup pre-download da 030206 nao apareceu em %ss; seguindo para procurar o PDF.", timeout)
-        return False

@@ -103,7 +103,7 @@ Fluxo tipico dos relatorios:
 
 ## Compatibilidade
 
-Os relatorios sao executados pelo orquestrador via `cli.py`. Permanecem na raiz apenas `cli.py`, `mainWorker.py` e `mainMapeador.py`; wrappers e scripts manuais antigos foram movidos para `old/` como referencia historica.
+Os relatorios sao executados pelo orquestrador via `cli.py`. Permanecem na raiz apenas `cli.py`, `mainWorker.py` e `mainMapeador.py`. Para testes na mao, veja `comandos_manuais.md`.
 
 
 

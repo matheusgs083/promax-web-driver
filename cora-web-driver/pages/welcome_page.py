@@ -15,9 +15,6 @@ class CoraWelcomePage:
     def __init__(self, driver: Any) -> None:
         self.driver = driver
 
-    def is_loaded(self) -> bool:
-        return bool(self.driver.find_elements("css selector", self.LOCATION_SELECT))
-
     def select_brazil(self, timeout_seconds: float = 30.0) -> None:
         control = WebDriverWait(self.driver, timeout_seconds).until(
             EC.presence_of_element_located((By.CSS_SELECTOR, self.LOCATION_SELECT))

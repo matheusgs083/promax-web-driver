@@ -48,6 +48,14 @@ def _operacao(order: dict[str, Any]) -> str:
     return str(order.get("operacao") or "1").strip()
 
 
+class ItensRecusados(Parada):
+    """O Promax recusou um ou mais produtos; o pedido não é salvo."""
+
+    def __init__(self, itens: list[dict[str, Any]]) -> None:
+        super().__init__(" | ".join(f"Produto {item['produto']} (qtd. {item['quantidade']}): {item['motivo']}" for item in itens))
+        self.itens = itens
+
+
 def _load(path: str) -> dict[str, Any]:
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -107,16 +115,33 @@ def _prepare_order(digitacao: Digitacao, order: dict[str, Any], conditions: set[
     digitacao.form["cdCondicaoPagto"] = requested
     digitacao.enviar("8", "Liberar itens")
     accepted: list[dict[str, Any]] = []
+    refused: list[dict[str, Any]] = []
     for source in order["itens"]:
         product = str(source["produto"])
         qty = str(source["quantidade"])
         # Bonificação usa o preço da tabela do Promax: nunca manda TTV.
         requested_price = "" if operacao == "2" else _preco_informado(source.get("preco"))
         digitacao.form.update({"codProduto": product, "qtPedida": qty, "valorTTV": requested_price, "idUnidade": "N", "vlAliquota": "", "vlFCI": "", "itensLista": "".join(item_lista(item) for item in accepted), "carregando": "1"})
-        response = digitacao.enviar("7", "Adicionar item")
-        if "AdicionaLista" not in response:
-            raise Parada(f"Produto {product} não foi aceito pelo Promax.")
+        before = dict(digitacao.form)
+        reason = ""
+        try:
+            if "AdicionaLista" not in digitacao.enviar("7", "Adicionar item"):
+                reason = "Não foi aceito pelo Promax."
+        except Parada as exc:
+            # Só segue conferindo quando foi o Promax que recusou o produto.
+            if not exc.respostas:
+                raise
+            reason = " ".join(exc.respostas)
+        if reason:
+            # Volta a tela ao estado anterior e confere os outros itens, para o
+            # vendedor receber todos os recusados de uma vez.
+            refused.append({"produto": product, "quantidade": int(qty), "motivo": reason})
+            digitacao.form.clear()
+            digitacao.form.update(before)
+            continue
         accepted.append({"cdProduto": product, "qtPedida": qty, "vlTtv": requested_price or formatar_ttv(str(digitacao.form.get("valorTTV") or "")), "sgUnidade": str(digitacao.form.get("siglaUnidade") or ""), "idUnidade": "N", "cdOpcaoSub": "0"})
+    if refused:
+        raise ItensRecusados(refused)
     return {"condicao_padrao_cliente": standard, "condicao_usada": requested, "condicao_travada": digitacao.condicao_travada, "accepted": accepted}
 
 
@@ -165,6 +190,9 @@ def main(arquivo: str | None = None, unidade: str | None = None, salvar: bool = 
                         result["status"] = "validado"
                 except Exception as exc:
                     result.update(status="recusado", motivo=str(exc))
+                    if isinstance(exc, ItensRecusados):
+                        result["itens_recusados"] = exc.itens
+                logger.info("Pedido job=%s ref=%s cliente=%s vendedor=%s itens=%d -> %s pedido=%s motivo=%s", job_id or "-", result["ref"] or "-", order.get("cliente"), order.get("vendedor"), len(order["itens"]), result["status"], result["pedido"] or "-", result["motivo"] or "-")
                 results.append(result)
         saved = sum(item["status"] == "salvo" for item in results)
         failed = len(results) - saved if salvar else sum(item["status"] != "validado" for item in results)

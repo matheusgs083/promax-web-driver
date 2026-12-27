@@ -4,19 +4,6 @@ Esta pasta define quais grupos e rotinas aparecem no painel Promax do
 `bot_api`. Cada arquivo `.py` representa um grupo, mas um grupo pode conter
 varias rotinas.
 
-Os grupos atuais sao:
-
-```text
-adf.py
-bot_zap.py
-estoque.py
-fluxo_caixa.py
-giro.py
-inadimplencia.py
-obz.py
-outros.py
-```
-
 O worker le todos os arquivos automaticamente e envia o catalogo ao painel.
 Nao e necessario cadastrar o grupo no banco.
 

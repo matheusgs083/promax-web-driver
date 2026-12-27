@@ -1,69 +1,52 @@
+# Senhas e configuracao local
 .env
+
+# Python
 venv/
-
-logs/*
-!logs/.gitkeep
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Dependencies
-node_modules/
-*.egg-info/
+.venv/
 __pycache__/
-*.pyc
-
-# Build
-dist/
-build/
-*.o
-
-# Testing
+*.py[cod]
+*.egg-info/
 .coverage
 .pytest_cache/
 .pytest_tmp/
 
-# Temp
-*.tmp
-*.bak
-
-# .gitignore
-
-# Python
-__pycache__/
-*.py[cod]
-venv/
-.venv/
-
-# Variáveis de Ambiente (SENHAS)
-.env
-
-# Logs e Relatórios gerados
+# Logs, relatorios baixados e dados gerados pelo robo
 logs/
 *.log
 *.csv
 *.xlsx
-erro_*.png
 !data/dRevendas.xlsx
+erro_*.png
+/downloads/
+/data/job_inputs/
 
-# VS Code / IDE
-.vscode/
-.idea/
-
+# Telas e mapas do Promax: trazem usuario e filiais
+/data/promax_telas/
+maps/*
+!maps/.gitkeep
 mainMapeador.py
 
-# Ignora todo o conteúdo da pasta maps
-maps/*
+# Capturas de rede: podem trazer senha e sessao
+*.flows
+*.mitm
+*.har
+mitm*.db
 
-# Exceto o arquivo .gitkeep (para a pasta subir pro Git)
-!maps/.gitkeep
-
-# Telas capturadas do Promax (promax_http.capturar_telas): trazem usuario e filiais
-data/promax_telas/
+# Editor, sistema e ferramentas
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+node_modules/
+dist/
+build/
+*.o
+*.tmp
+*.bak
+/Claude outputs/
+/skills-bundle.zip
+/limpar_pasta.py
+/LIMPAR.bat

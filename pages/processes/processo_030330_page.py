@@ -1,6 +1,6 @@
 import random
 import time
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 from selenium.common.exceptions import NoAlertPresentException, UnexpectedAlertPresentException
 from core.execution.execution_result import ExecutionResult, ExecutionStatus
 from pages.common.rotina_page import RotinaPage
@@ -54,32 +54,6 @@ class Processo030330Page(RotinaPage):
             return None
         except Exception:
             return None
-
-    def obter_opcoes_tipo_mapa(self) -> List[Dict[str, Any]]:
-        """Retorna todas as opções disponíveis no dropdown Tipo de Mapa (tpMapa)."""
-        try:
-            self._garantir_frame_rotina()
-            script = """
-                function trimStr(str) {
-                    return String(str || '').replace(/^\\s+|\\s+$/g, '');
-                }
-                var cmpTp = document.getElementsByName('tpMapa')[0] || document.getElementById('tpMapa');
-                var opts = [];
-                if (cmpTp && cmpTp.options) {
-                    for (var i = 0; i < cmpTp.options.length; i++) {
-                        var val = trimStr(cmpTp.options[i].value);
-                        var txt = trimStr(cmpTp.options[i].text);
-                        if (val || (txt && txt.indexOf('--') === -1)) {
-                            opts.push({ index: i, value: val, text: txt });
-                        }
-                    }
-                }
-                return opts;
-            """
-            return self.driver.execute_script(script) or []
-        except Exception as e:
-            self.logger.debug(f"030330 | Erro ao obter opcoes de tpMapa: {e}")
-            return []
 
     def tratar_popup_pesquisa_clientes(self, timeout: int = 10) -> bool:
         """
@@ -553,34 +527,6 @@ class Processo030330Page(RotinaPage):
         except Exception as e:
             self.logger.warning(f"030330 | Nao foi possivel extrair resumo do mapa: {e}")
             return {"rotina": "030330", "erro": str(e)}
-
-    def alterar_caucao(self, ind_sel: Union[int, str], tp_caucao_novo: str) -> ExecutionResult:
-        """
-        Executa a alteração de caução para uma linha selecionada (AltCaucao()).
-        """
-        try:
-            self._garantir_frame_rotina()
-            script_alt = f"""
-                document.all.indSel.value = '{ind_sel}';
-                document.all.tpCaucao.value = '{tp_caucao_novo}';
-                if (typeof AltCaucao === 'function') {{
-                    AltCaucao();
-                    return true;
-                }}
-                return false;
-            """
-            res = self.driver.execute_script(script_alt)
-            time.sleep(1.5)
-            self.lidar_com_alertas(tentativas=2, timeout=2)
-            return ExecutionResult(
-                status=ExecutionStatus.SUCCESS if res else ExecutionStatus.TECHNICAL_FAILURE,
-                message=f"Alteracao de caucao para a linha {ind_sel} executada." if res else "Falha ao disparar AltCaucao().",
-            )
-        except Exception as e:
-            return ExecutionResult(
-                status=ExecutionStatus.TECHNICAL_FAILURE,
-                message=f"Erro ao alterar caucao: {str(e)}",
-            )
 
     @staticmethod
     def _eh_alerta_material_controlado(texto: str) -> bool:

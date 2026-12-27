@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
-from .promax_client import PromaxApiUnavailable, PromaxClient, PromaxClientError, normalize_status
+from .promax_client import PromaxApiError, PromaxApiUnavailable, PromaxClient, PromaxClientError, normalize_status
 from .promax_catalog import discover_report_catalog
 from .promax_runner import (
     PromaxRunResult,
@@ -45,6 +45,8 @@ _PROMAX_030206_UNIT_FILIAL_DEFAULTS = {
     "3610007": "7",
     "3610008": "8",
 }
+# Pasta (dentro de RELATORIOS) onde a 17.06 e gravada ja higienizada.
+LIGA_BI_MES_FOLDER = "17.06/17.06 - BI - MES"
 _CORA_ESTOQUE_UNIT_FILIAL = {
     "487570": "1",  # Sousa
     "820288": "2",  # Itaporanga
@@ -465,6 +467,32 @@ class PromaxWorker:
             self._pending_logs.popleft()
         self._next_log_retry_at = 0.0
 
+    def _start_finalization_keepalive(self, job_id: str, lease_token: str) -> Callable[[], None]:
+        stop_event = threading.Event()
+        interval = max(1.0, min(float(self.config.heartbeat_interval_seconds), float(self.config.lease_seconds) / 3.0))
+
+        def keepalive() -> None:
+            while not stop_event.wait(interval):
+                try:
+                    self.client.heartbeat_job(job_id, lease_token)
+                except PromaxApiUnavailable as exc:
+                    self.logger.warning("Heartbeat de finalizacao temporariamente indisponivel para job %s: %s", job_id, exc)
+                except PromaxClientError as exc:
+                    self.logger.error("Heartbeat de finalizacao rejeitado para job %s: %s", job_id, exc)
+
+        thread = threading.Thread(
+            target=keepalive,
+            name=f"promax-finalization-keepalive-{job_id}",
+            daemon=True,
+        )
+        thread.start()
+
+        def stop() -> None:
+            stop_event.set()
+            thread.join(timeout=1.0)
+
+        return stop
+
     def _finish_with_retry(
         self,
         job: Mapping[str, Any],
@@ -476,78 +504,110 @@ class PromaxWorker:
         post_import_attempted = False
         sync_completed = False
         final_result = result
-        while True:
-            try:
-                self._flush_logs()
-                if not post_import_attempted:
-                    # A Liga Entrega recebe os arquivos produzidos pelo job
-                    # mesmo quando as importacoes legadas forem opcionais.
-                    self._upload_liga_entrega_reports_if_needed(job, job_id, lease_token, result)
-                    self._import_030206_boletos_if_needed(job, job_id, lease_token, result)
-                    self._import_020304_estoque_if_needed(job, job_id, lease_token, result)
-                    self._import_120601_inadimplencia_if_needed(job, job_id, lease_token, result)
-                    self._import_020220_comodatos_if_needed(job, job_id, lease_token, result)
-                    self._import_0105070402_dclientes_if_needed(job, job_id, lease_token, result)
-                    self._import_031702_documentacao_if_needed(job, job_id, lease_token, result)
-                    self._import_0120_colaboradores_if_needed(job, job_id, lease_token, result)
-                    self._import_012012_coordenadas_if_needed(job, job_id, lease_token, result)
-                    self._import_030111_critica_if_needed(job, job_id, lease_token, result)
-                    self._import_cora_critica_if_needed(job, job_id, lease_token, result)
-                    self._import_cora_estoque_if_needed(job, job_id, lease_token, result)
-                    post_import_attempted = True
-                if not sync_completed:
-                    self._sync_pending_partial_results(job, job_id, lease_token)
-                    self._sync_financeiro_fechamento_if_needed(
-                        job,
+        stop_keepalive = self._start_finalization_keepalive(job_id, lease_token)
+        try:
+            while True:
+                try:
+                    self._flush_logs()
+                    if not post_import_attempted:
+                        # A Liga Entrega precisa receber os arquivos do job mesmo
+                        # quando alguma importacao legada (031120/03114902 etc.)
+                        # falhar. Essas importacoes sao complementares e nao
+                        # podem bloquear os cards da Liga.
+                        self._upload_liga_entrega_reports_if_needed(job, job_id, lease_token, result)
+                        self._import_030206_boletos_if_needed(job, job_id, lease_token, result)
+                        self._import_020304_estoque_if_needed(job, job_id, lease_token, result)
+                        self._import_031120_relatorio_if_needed(job, job_id, lease_token, result)
+                        self._import_03114902_relatorio_if_needed(job, job_id, lease_token, result)
+                        self._import_120601_inadimplencia_if_needed(job, job_id, lease_token, result)
+                        self._import_020220_comodatos_if_needed(job, job_id, lease_token, result)
+                        self._import_030237_giro_if_needed(job, job_id, lease_token, result)
+                        self._import_0105070402_dclientes_if_needed(job, job_id, lease_token, result)
+                        self._import_0112_dmateriais_if_needed(job, job_id, lease_token, result)
+                        self._import_031702_documentacao_if_needed(job, job_id, lease_token, result)
+                        self._import_0120_colaboradores_if_needed(job, job_id, lease_token, result)
+                        self._import_012012_coordenadas_if_needed(job, job_id, lease_token, result)
+                        self._import_030111_critica_if_needed(job, job_id, lease_token, result)
+                        self._import_cora_critica_if_needed(job, job_id, lease_token, result)
+                        self._import_cora_estoque_if_needed(job, job_id, lease_token, result)
+                        post_import_attempted = True
+                    if not sync_completed:
+                        self._sync_pending_partial_results(job, job_id, lease_token)
+                        self._sync_financeiro_fechamento_if_needed(
+                            job,
+                            job_id,
+                            lease_token,
+                            result,
+                            raise_on_failure=True,
+                        )
+                        sync_completed = True
+                    self.client.finish(
                         job_id,
                         lease_token,
-                        result,
-                        raise_on_failure=True,
+                        status=final_result.status,
+                        result={
+                            **dict(final_result.details or {}),
+                            "return_code": final_result.return_code,
+                            "child_pid": final_result.child_pid or None,
+                            "message": final_result.message or "",
+                        },
+                        error=final_result.error,
+                    )
+                    return final_result
+                except PromaxApiUnavailable as exc:
+                    self.logger.warning("API indisponivel ao finalizar job %s: %s", job_id, exc)
+                    time.sleep(backoff)
+                    backoff = min(backoff * 2, self.config.backoff_max_seconds)
+                except PromaxApiError as exc:
+                    if exc.status_code == 409:
+                        self.logger.warning("Lease perdida ao finalizar job %s; encerrando a tentativa.", job_id)
+                        return final_result
+                    self.logger.error("Sincronizacao/finalizacao rejeitada para job %s: %s", job_id, exc)
+                    if sync_completed:
+                        return final_result
+                    original_status = normalize_status(result.status)
+                    final_status = "partial_success" if original_status == "success" else original_status
+                    final_result = PromaxRunResult(
+                        status=final_status,
+                        return_code=result.return_code,
+                        child_pid=result.child_pid,
+                        cancelled=result.cancelled,
+                        stopped=result.stopped,
+                        error=result.error if final_status == "failed" else None,
+                        message=(
+                            f"{result.message or 'Execucao concluida.'} "
+                            f"Falha ao sincronizar/finalizar: {exc}"
+                        ),
+                        details=dict(result.details or {}),
+                    )
+                except (PromaxClientError, ValueError, OSError) as exc:
+                    self.logger.error("Sincronizacao/finalizacao rejeitada para job %s: %s", job_id, exc)
+                    if sync_completed:
+                        return final_result
+                    original_status = normalize_status(result.status)
+                    final_status = "partial_success" if original_status == "success" else original_status
+                    final_result = PromaxRunResult(
+                        status=final_status,
+                        return_code=result.return_code,
+                        child_pid=result.child_pid,
+                        cancelled=result.cancelled,
+                        stopped=result.stopped,
+                        error=result.error if final_status == "failed" else None,
+                        message=(
+                            "Fechamento concluido, mas a sincronizacao com o painel ficou pendente."
+                            if final_status == "partial_success"
+                            else (result.message or "Execucao Promax falhou e possui sincronizacao pendente.")
+                        ),
+                        details={**dict(result.details or {}), "sync_error": str(exc)},
+                    )
+                    self.logger.warning(
+                        "Job Promax %s sera finalizado como %s por falha de sincronizacao.",
+                        job_id,
+                        final_result.status,
                     )
                     sync_completed = True
-                self.client.finish(
-                    job_id,
-                    lease_token,
-                    status=final_result.status,
-                    result={
-                        **dict(final_result.details or {}),
-                        "return_code": final_result.return_code,
-                        "child_pid": final_result.child_pid or None,
-                        "message": final_result.message or "",
-                    },
-                    error=final_result.error,
-                )
-                return final_result
-            except PromaxApiUnavailable as exc:
-                self.logger.warning("API indisponivel ao finalizar job %s: %s", job_id, exc)
-                time.sleep(backoff)
-                backoff = min(backoff * 2, self.config.backoff_max_seconds)
-            except (PromaxClientError, ValueError, OSError) as exc:
-                self.logger.error("Sincronizacao/finalizacao rejeitada para job %s: %s", job_id, exc)
-                if sync_completed:
-                    return final_result
-                original_status = normalize_status(result.status)
-                final_status = "partial_success" if original_status == "success" else original_status
-                final_result = PromaxRunResult(
-                    status=final_status,
-                    return_code=result.return_code,
-                    child_pid=result.child_pid,
-                    cancelled=result.cancelled,
-                    stopped=result.stopped,
-                    error=result.error if final_status == "failed" else None,
-                    message=(
-                        "Fechamento concluido, mas a sincronizacao com o painel ficou pendente."
-                        if final_status == "partial_success"
-                        else (result.message or "Execucao Promax falhou e possui sincronizacao pendente.")
-                    ),
-                    details={**dict(result.details or {}), "sync_error": str(exc)},
-                )
-                self.logger.warning(
-                    "Job Promax %s sera finalizado como %s por falha de sincronizacao.",
-                    job_id,
-                    final_result.status,
-                )
-                sync_completed = True
+        finally:
+            stop_keepalive()
 
     def _sync_financeiro_fechamento_if_needed(
         self,
@@ -610,12 +670,7 @@ class PromaxWorker:
             if sync_scope in {"prestacao", "030322"} and not bool(response.get("dados_030322_found")):
                 raise ValueError("A API nao reconheceu os dados estruturados da 030322.")
             if sync_scope == "030302" and not isinstance(response.get("conferencia"), Mapping):
-                raise ValueError(
-                    str(
-                        response.get("conferencia_error")
-                        or "A API nao confirmou a conferencia da 030302."
-                    )
-                )
+                raise ValueError(str(response.get("conferencia_error") or "A API nao confirmou a conferencia da 030302."))
             metrics = response.get("metrics") if isinstance(response, Mapping) else {}
             if sync_scope in {"all", "financeiro", "03030702"}:
                 self._send_log(
@@ -649,6 +704,7 @@ class PromaxWorker:
                         "filial": filial,
                         "data": data,
                         "sync_scope": sync_scope,
+                        "response": dict(response) if isinstance(response, Mapping) else {},
                     },
                 )
             elif sync_scope in {"prestacao", "030322"}:
@@ -665,6 +721,65 @@ class PromaxWorker:
                         "sync_scope": sync_scope,
                     },
                 )
+            if isinstance(response, Mapping):
+                conferencia = response.get("conferencia")
+                conferencia_error = str(response.get("conferencia_error") or "").strip()
+                if isinstance(conferencia, Mapping):
+                    itens = int(conferencia.get("itens") or 0)
+                    gravados = int(conferencia.get("itens_gravados") or 0)
+                    extraidos = int(conferencia.get("itens_extraidos_030302") or 0)
+                    extraidos_030322 = int(conferencia.get("itens_extraidos_030322") or 0)
+                    fonte_itens = str(conferencia.get("fonte_itens") or "-")
+                    conferidos = int(conferencia.get("conferidos") or 0)
+                    level = "info" if itens > 0 else "warning"
+                    self._send_log(
+                        job_id,
+                        lease_token,
+                        (
+                            f"Conferencia do mapa {mapa} sincronizada: "
+                            f"{itens} item(ns) esperado(s) no banco, "
+                            f"{gravados} item(ns) gravado(s) nesta sincronizacao, "
+                            f"{extraidos} item(ns) extraido(s) da 030302, "
+                            f"{extraidos_030322} item(ns) extraido(s) da 030322, "
+                            f"fonte usada: {fonte_itens}, "
+                            f"{conferidos} ja conferido(s)."
+                        ),
+                        level,
+                        {
+                            "event": "promax_conferencia_fechamento_sync_done",
+                            "mapa": mapa,
+                            "filial": filial,
+                            "data": data,
+                            "conferencia": dict(conferencia),
+                        },
+                    )
+                elif conferencia_error:
+                    self._send_log(
+                        job_id,
+                        lease_token,
+                        f"Falha ao sincronizar conferencia do mapa {mapa}: {conferencia_error}",
+                        "error",
+                        {
+                            "event": "promax_conferencia_fechamento_sync_failed",
+                            "mapa": mapa,
+                            "filial": filial,
+                            "data": data,
+                            "error": conferencia_error,
+                        },
+                    )
+                else:
+                    self._send_log(
+                        job_id,
+                        lease_token,
+                        f"Conferencia do mapa {mapa} nao retornou diagnostico de sincronizacao.",
+                        "warning",
+                        {
+                            "event": "promax_conferencia_fechamento_sync_missing_response",
+                            "mapa": mapa,
+                            "filial": filial,
+                            "data": data,
+                        },
+                    )
             return True
         except (PromaxClientError, ValueError) as exc:
             self._send_log(
@@ -705,10 +820,35 @@ class PromaxWorker:
         lease_token: str,
         event: Mapping[str, Any],
     ) -> None:
-        if str(event.get("event") or "").strip() != "promax_partial_result":
+        event_name = str(event.get("event") or "").strip()
+        if event_name != "promax_partial_result":
+            return
+        job_type = str(job.get("job_type") or "").strip().lower()
+        operation = str((job.get("payload") or {}).get("operation") or "").strip().lower() if isinstance(job.get("payload"), Mapping) else ""
+        if job_type == "digitacao_030104" or operation == "digitacao_030104":
+            pedido = str(event.get("pedido") or "").strip()
+            mapa = str(event.get("mapa") or "").strip()
+            referencia = str(event.get("ref") or "").strip()
+            descricao = "Pedido salvo no Promax"
+            if pedido:
+                descricao += f": {pedido}"
+            if mapa:
+                descricao += f" (mapa {mapa})"
+            self._send_log(
+                job_id,
+                lease_token,
+                descricao,
+                "info",
+                {
+                    "event": "promax_pedido_partial_saved",
+                    "pedido": pedido,
+                    "mapa": mapa,
+                    "ref": referencia,
+                },
+            )
             return
         scope = str(event.get("sync_scope") or event.get("routine") or "").strip().lower()
-        sync_scope = {
+        scope_aliases = {
             "030302": "030302",
             "fisico": "030302",
             "conferencia": "030302",
@@ -717,7 +857,8 @@ class PromaxWorker:
             "030322": "030322",
             "prestacao": "030322",
             "030303": "030303",
-        }.get(scope, scope or "all")
+        }
+        sync_scope = scope_aliases.get(scope, scope or "all")
         partial_result = PromaxRunResult(
             status="partial_success",
             return_code=0,
@@ -738,14 +879,15 @@ class PromaxWorker:
             "info",
             {"event": "promax_financeiro_partial_sync_started", "sync_scope": sync_scope},
         )
-        if self._sync_financeiro_fechamento_if_needed(
+        sincronizou = self._sync_financeiro_fechamento_if_needed(
             job,
             job_id,
             lease_token,
             partial_result,
             sync_scope=sync_scope,
             allow_failed_with_payload=True,
-        ):
+        )
+        if sincronizou:
             try:
                 pending.remove((sync_scope, partial_result))
             except ValueError:
@@ -1235,6 +1377,325 @@ class PromaxWorker:
             single_latest_file=True,
         )
 
+    def _import_0112_dmateriais_if_needed(
+        self,
+        job: Mapping[str, Any],
+        job_id: str,
+        lease_token: str,
+        result: PromaxRunResult,
+    ) -> None:
+        def import_dmateriais(files: Mapping[str, bytes], reference_date: str | None) -> dict[str, Any]:
+            filename, file_bytes = next(iter(files.items()))
+            return self.client.import_dmateriais_csv(
+                job_id=job_id,
+                lease_token=lease_token,
+                filename=filename,
+                csv_bytes=file_bytes,
+                reference_date=reference_date,
+            )
+
+        self._import_csv_folder_if_needed(
+            job,
+            job_id,
+            lease_token,
+            result,
+            routine_id="0112_BOT",
+            folder_name="0112 bot",
+            label="dMateriais 0112_BOT",
+            event_prefix="promax_0112_auto_import",
+            importer=import_dmateriais,
+            single_latest_file=True,
+        )
+
+    def _import_030237_giro_if_needed(
+        self,
+        job: Mapping[str, Any],
+        job_id: str,
+        lease_token: str,
+        result: PromaxRunResult,
+    ) -> None:
+        payload = job.get("payload")
+        if not isinstance(payload, Mapping) or str(payload.get("category") or "").strip().lower() != "bot_zap":
+            return
+
+        def importar(files: Mapping[str, bytes], reference_date: str | None) -> Mapping[str, Any]:
+            # Um CSV por requisição: cada filial tem dezenas de MB e todas juntas
+            # passariam do tamanho razoável de uma chamada.
+            total = {"rows": 0, "arquivos": 0, "ignorados": 0}
+            for nome, conteudo in files.items():
+                resposta = self.client.import_030237_csvs(
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    files={nome: conteudo},
+                    reference_date=reference_date,
+                )
+                self._heartbeat_active_job(job_id, lease_token)
+                parcial = resposta.get("result") if isinstance(resposta, Mapping) else {}
+                for chave in total:
+                    total[chave] += int((parcial or {}).get(chave) or 0)
+            return {"result": total}
+
+        self._import_csv_folder_if_needed(
+            job,
+            job_id,
+            lease_token,
+            result,
+            routine_id="030237_GIRO",
+            folder_name="030237 bot",
+            label="Compras 030237 com itens",
+            event_prefix="promax_030237_auto_import",
+            importer=importar,
+        )
+
+    def _import_031120_relatorio_if_needed(
+        self,
+        job: Mapping[str, Any],
+        job_id: str,
+        lease_token: str,
+        result: PromaxRunResult,
+    ) -> None:
+        if normalize_status(result.status) not in {"success", "partial_success"}:
+            return
+        payload = job.get("payload")
+        if not isinstance(payload, Mapping):
+            payload = {}
+        if payload.get("publish", True) is False:
+            return
+
+        requested_units = _string_list(payload.get("units"))
+        unit_filial_map = _promax_020304_unit_filial_map()
+        source_dir = _promax_publication_dir(result.details, "031120 bot")
+        if not _routine_selected(payload, "031120_BOT") and source_dir is None:
+            return
+        if source_dir is None:
+            self._send_log(
+                job_id,
+                lease_token,
+                (
+                    "Importacao automatica 031120_BOT ignorada: o driver nao informou "
+                    "a pasta publicada em metadata.publication_mapping."
+                ),
+                "warning",
+                {"event": "promax_031120_auto_import_missing_publication_mapping"},
+            )
+            return
+        if not _safe_is_dir(source_dir):
+            self._send_log(
+                job_id,
+                lease_token,
+                f"Importacao automatica 031120_BOT ignorada: pasta nao encontrada {source_dir}",
+                "warning",
+                {"event": "promax_031120_auto_import_missing_dir", "source_dir": str(source_dir)},
+            )
+            return
+        run_started_at_epoch = self._run_started_at_for_auto_import(
+            job_id,
+            lease_token,
+            result,
+            routine_id="031120_BOT",
+            event_prefix="promax_031120_auto_import",
+        )
+        if run_started_at_epoch is None:
+            return
+        no_content_units = _promax_no_content_units(result.details)
+
+        units = requested_units or _discover_promax_units_from_files(
+            source_dir,
+            unit_filial_map=unit_filial_map,
+            suffix=".csv",
+            min_mtime_epoch=run_started_at_epoch,
+        )
+
+        imported = 0
+        missing: list[str] = []
+        failed: list[str] = []
+        skipped_no_content: list[str] = []
+        for unit in units:
+            filial = unit_filial_map.get(unit)
+            if not filial:
+                continue
+            if unit in no_content_units:
+                skipped_no_content.append(unit)
+                continue
+            csv_path = _find_promax_csv_by_unit(
+                source_dir,
+                unit,
+                preferred_tokens=("031120", "31120"),
+                min_mtime_epoch=run_started_at_epoch,
+            )
+            if csv_path is None:
+                missing.append(unit)
+                continue
+            try:
+                self._heartbeat_active_job(job_id, lease_token)
+                response = self.client.import_relatorio_031120_csv(
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    filial=filial,
+                    filename=csv_path.name,
+                    csv_bytes=csv_path.read_bytes(),
+                    reference_date=_current_reference_date(),
+                )
+                self._heartbeat_active_job(job_id, lease_token)
+                result_payload = response.get("result") if isinstance(response, Mapping) else None
+                imported += 1
+                self._send_log(
+                    job_id,
+                    lease_token,
+                    f"Relatorio 031120_BOT importado automaticamente para filial {filial}: {csv_path.name}",
+                    "info",
+                    {
+                        "event": "promax_031120_auto_import_uploaded",
+                        "filial": filial,
+                        "unit": unit,
+                        "filename": csv_path.name,
+                        "result": result_payload if isinstance(result_payload, Mapping) else {},
+                    },
+                )
+            except (OSError, PromaxClientError, ValueError) as exc:
+                failed.append(unit)
+                self._send_log(
+                    job_id,
+                    lease_token,
+                    f"Falha na importacao automatica 031120_BOT da unidade {unit}: {exc}",
+                    "error",
+                    {"event": "promax_031120_auto_import_failed", "unit": unit, "filial": filial},
+                )
+
+        if missing:
+            self._send_log(
+                job_id,
+                lease_token,
+                "Importacao automatica 031120_BOT sem CSV para unidade(s): " + ", ".join(missing),
+                "warning",
+                {"event": "promax_031120_auto_import_missing_files", "units": missing},
+            )
+        self._send_log(
+            job_id,
+            lease_token,
+            f"Importacao automatica 031120_BOT finalizada: {imported} arquivo(s), {len(failed)} falha(s).",
+            "info" if not failed else "warning",
+            {
+                "event": "promax_031120_auto_import_summary",
+                "imported": imported,
+                "failed_units": failed,
+                "missing_units": missing,
+                "no_content_units": skipped_no_content,
+            },
+        )
+
+    def _import_03114902_relatorio_if_needed(
+        self,
+        job: Mapping[str, Any],
+        job_id: str,
+        lease_token: str,
+        result: PromaxRunResult,
+    ) -> None:
+        if normalize_status(result.status) not in {"success", "partial_success"}:
+            return
+        payload = job.get("payload")
+        if not isinstance(payload, Mapping):
+            payload = {}
+        if payload.get("publish", True) is False:
+            return
+
+        source_dir = _promax_publication_dir(result.details, "03114902 bot")
+        if not _routine_selected(payload, "03114902_BOT") and source_dir is None:
+            return
+        if source_dir is None:
+            self._send_log(
+                job_id,
+                lease_token,
+                (
+                    "Importacao automatica 03114902_BOT ignorada: o driver nao informou "
+                    "a pasta publicada em metadata.publication_mapping."
+                ),
+                "warning",
+                {"event": "promax_03114902_auto_import_missing_publication_mapping"},
+            )
+            return
+        if not _safe_is_dir(source_dir):
+            self._send_log(
+                job_id,
+                lease_token,
+                f"Importacao automatica 03114902_BOT ignorada: pasta nao encontrada {source_dir}",
+                "warning",
+                {"event": "promax_03114902_auto_import_missing_dir", "source_dir": str(source_dir)},
+            )
+            return
+        run_started_at_epoch = self._run_started_at_for_auto_import(
+            job_id,
+            lease_token,
+            result,
+            routine_id="03114902_BOT",
+            event_prefix="promax_03114902_auto_import",
+        )
+        if run_started_at_epoch is None:
+            return
+
+        csv_path = _find_first_csv_by_tokens(
+            source_dir,
+            preferred_tokens=("03114902", "3114902", "geo"),
+            min_mtime_epoch=run_started_at_epoch,
+        )
+        if csv_path is None:
+            self._send_log(
+                job_id,
+                lease_token,
+                "Importacao automatica 03114902_BOT sem CSV na pasta publicada.",
+                "warning",
+                {"event": "promax_03114902_auto_import_missing_file"},
+            )
+            return
+
+        try:
+            self._heartbeat_active_job(job_id, lease_token)
+            response = self.client.import_relatorio_03114902_csv(
+                job_id=job_id,
+                lease_token=lease_token,
+                filial="*",
+                filename=csv_path.name,
+                csv_bytes=csv_path.read_bytes(),
+                reference_date=_current_reference_date(),
+            )
+            self._heartbeat_active_job(job_id, lease_token)
+            result_payload = response.get("result") if isinstance(response, Mapping) else None
+            self._send_log(
+                job_id,
+                lease_token,
+                f"Relatorio 03114902_BOT importado automaticamente: {csv_path.name}",
+                "info",
+                {
+                    "event": "promax_03114902_auto_import_uploaded",
+                    "filename": csv_path.name,
+                    "result": result_payload if isinstance(result_payload, Mapping) else {},
+                },
+            )
+            imported = 1
+            failed = []
+        except (OSError, PromaxClientError, ValueError) as exc:
+            imported = 0
+            failed = [csv_path.name]
+            self._send_log(
+                job_id,
+                lease_token,
+                f"Falha na importacao automatica 03114902_BOT: {exc}",
+                "error",
+                {"event": "promax_03114902_auto_import_failed", "filename": csv_path.name},
+            )
+        self._send_log(
+            job_id,
+            lease_token,
+            f"Importacao automatica 03114902_BOT finalizada: {imported} arquivo(s), {len(failed)} falha(s).",
+            "info" if not failed else "warning",
+            {
+                "event": "promax_03114902_auto_import_summary",
+                "imported": imported,
+                "failed_units": failed,
+                "missing_units": [],
+            },
+        )
+
     def _import_012012_coordenadas_if_needed(self, job: Mapping[str, Any], job_id: str, lease_token: str, result: PromaxRunResult) -> None:
         self._import_csv_folder_if_needed(
             job, job_id, lease_token, result,
@@ -1715,7 +2176,9 @@ class PromaxWorker:
 
         specs = (
             ("030805_LIGA", "03.08.05"),
-            ("1706_BI_INDICADORES", "17.06"),
+            # A 17.06 sai em 17.06/17.06 - BI - MES (<OPERACAO>_<MES>.csv); execucoes
+            # antigas deixavam o .inf na pasta 17.06, aceita logo abaixo.
+            ("1706_BI_INDICADORES", LIGA_BI_MES_FOLDER),
             ("030224_RESUMO_LIGA", "03.02.24/Resumo"),
             ("030224_MOTORISTA_LIGA", "03.02.24/Motorista"),
             ("030224_AJUDANTE_LIGA", "03.02.24/Ajudante"),
@@ -1756,6 +2219,10 @@ class PromaxWorker:
 
         for routine_id, relative_folder in selected_specs:
             source_dir = _promax_liga_entrega_publication_dir(result.details, relative_folder)
+            if routine_id == "1706_BI_INDICADORES" and not _tem_arquivo_novo_17_06(source_dir, result):
+                legado = _promax_liga_entrega_publication_dir(result.details, "17.06")
+                if legado is not None and _tem_arquivo_novo_17_06(legado, result):
+                    source_dir = legado
             if source_dir is None:
                 self._send_log(
                     job_id,
@@ -2149,14 +2616,57 @@ def _arquivo_pertence_execucao_atual(path: Path, min_mtime_epoch: float | None) 
         return False
 
 
+def _find_first_csv_by_tokens(
+    source_dir: Path,
+    *,
+    preferred_tokens: Sequence[str] = (),
+    min_mtime_epoch: float | None = None,
+) -> Path | None:
+    tokens = tuple(str(token or "").casefold() for token in preferred_tokens if str(token or "").strip())
+    candidates = [
+        path
+        for path in source_dir.glob("*.csv")
+        if (
+            path.is_file()
+            and not path.name.startswith(".")
+            and _arquivo_pertence_execucao_atual(path, min_mtime_epoch)
+        )
+    ]
+    if not candidates:
+        return None
+    return sorted(
+        candidates,
+        key=lambda path: (
+            _promax_filename_score(path.name, preferred_tokens=tokens),
+            path.stat().st_mtime,
+            path.name,
+        ),
+    )[-1]
+
+
+def _tem_arquivo_novo_17_06(source_dir: Path | None, result: PromaxRunResult) -> bool:
+    """A pasta tem .inf/.csv da 17.06 gravado nesta execução?"""
+    if source_dir is None or not _safe_is_dir(source_dir):
+        return False
+    details = result.details if isinstance(result.details, Mapping) else {}
+    try:
+        inicio = float(details.get("run_started_at_epoch") or 0)
+    except (TypeError, ValueError):
+        inicio = 0.0
+    return any(
+        path.is_file()
+        and path.suffix.lower() in {".csv", ".inf"}
+        and _arquivo_pertence_execucao_atual(path, inicio or None)
+        for path in source_dir.iterdir()
+    )
+
+
 def _normalize_liga_bi_filename(name: str) -> str:
     """Map the Promax 17.06 .inf export to the API's accepted CSV name."""
     raw_name = Path(str(name or "")).name
-    match = re.fullmatch(r"17\.06_(PATOS|SUME)_(\d{4})_(\d{2})\.inf", raw_name, re.IGNORECASE)
+    match = re.fullmatch(r"17\.06_([A-Z]+)_(\d{4})_(\d{2})\.inf", raw_name, re.IGNORECASE)
     if match:
         return f"{match.group(1).upper()}_{match.group(2)}_{match.group(3)}.csv"
-    if re.fullmatch(r"(PATOS|SUME)_SET\.csv", raw_name, re.IGNORECASE):
-        return f"{raw_name.split('_', 1)[0].upper()}_SET.csv"
     return Path(raw_name).with_suffix(".csv").name
 
 
@@ -2415,32 +2925,6 @@ def _job_id(job: Mapping[str, Any]) -> str:
     if not job_id:
         raise ValueError("Claimed Promax job does not contain job_id.")
     return job_id
-
-
-def _job_profile(job: Mapping[str, Any]) -> str:
-    candidates: list[object] = [
-        job.get("profile"),
-        job.get("perfil"),
-        job.get("profile_path"),
-        job.get("perfil_path"),
-        job.get("category"),
-    ]
-    payload = job.get("payload")
-    if isinstance(payload, Mapping):
-        candidates.extend(
-            [
-                payload.get("profile"),
-                payload.get("perfil"),
-                payload.get("profile_path"),
-                payload.get("perfil_path"),
-                payload.get("category"),
-            ]
-        )
-    for candidate in candidates:
-        value = str(candidate or "").strip()
-        if value:
-            return value
-    raise ValueError("Claimed Promax job does not contain a profile.")
 
 
 def _job_lease_token(job: Mapping[str, Any]) -> str:

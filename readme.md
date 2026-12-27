@@ -93,9 +93,7 @@ Para escolher um grupo e limitar as rotinas:
 python cli.py relatorios --grupo outros --rotinas 020220_AUDITOOL 020220_RECOLHAS
 ```
 
-Os grupos disponiveis sao `inadimplencia`, `obz`, `adf`, `outros`, `giro`,
-`estoque`, `fluxo_caixa`, `bot_zap` e `botzapfechamento`. Consulte o contrato
-completo com:
+Cada arquivo de `report_groups/` e um grupo. Para ver todos, com as rotinas:
 
 ```bash
 python cli.py catalogo-relatorios
@@ -126,16 +124,17 @@ Permanecem na raiz apenas entradas operacionais de uso direto:
 - `mainWorker.py`
 - `mainMapeador.py`
 
-Wrappers e scripts manuais antigos foram movidos para `old/`. Eles ficam apenas como referencia historica e nao devem ser usados em novos fluxos.
+- `baixar_colaboradores_bot_zap.bat`, que baixa e publica motoristas e ajudantes
+
+Para testar uma rotina na mao, veja `docs/comandos_manuais.md`. Nao crie um `.bat` por teste.
 
 ## Documentacao
 
 - `report_groups/README.md`
 - `docs/PROJECT_CONTEXT.md`
-- `docs/code_review_tecnico.md`
-- `docs/ATUALIZACOES_2026-03-23.md`
-- `docs/plano_elevacao_nota_rpa.md`
-- `docs/status_plano_melhoria.md`
+- `docs/comandos_manuais.md`
+- `docs/worker_remoto.md`
+- `docs/030104_digitacao_http.md`
 
 ## Notas de Operacao
 

@@ -79,11 +79,18 @@ def normalize_report_group(value: Any) -> dict[str, Any]:
     key = str(value.get("key") or "").strip().lower()
     if not _CATEGORY_PATTERN.fullmatch(key):
         raise ValueError("key de grupo invalida")
-    name = _limited_text(value.get("name") or key, field_name="name", max_length=120)
+    name = _limited_text(value.get("name") or key,
+                         field_name="name", max_length=120)
     description = _limited_text(
         value.get("description") or "",
         field_name="description",
         max_length=500,
+        required=False,
+    )
+    section = _limited_text(
+        value.get("section") or value.get("group") or "",
+        field_name="section",
+        max_length=80,
         required=False,
     )
     routines_value = value.get("routines")
@@ -125,6 +132,7 @@ def normalize_report_group(value: Any) -> dict[str, Any]:
         "key": key,
         "name": name,
         "description": description,
+        "section": section,
         "routines": routines,
         "units": units,
     }
