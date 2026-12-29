@@ -268,7 +268,7 @@ def _servico_com_repescagem(resultados_por_chamada, tracker, publicacoes):
     return service
 
 
-def _run_protegido(service, tarefas, tmp_path, monkeypatch):
+def _run_protegido(service, tarefas, tmp_path, monkeypatch, **extra):
     import core.services.report_download_service as downloads
     import core.services.report_orchestration_service as orquestracao
 
@@ -285,6 +285,7 @@ def _run_protegido(service, tarefas, tmp_path, monkeypatch):
         publication_plan="plano",
         automatic_repescagem=True,
         protect_artifacts_on_failure=True,
+        **extra,
     )
 
 
@@ -327,4 +328,82 @@ def test_repescagem_que_continua_parcial_mantem_a_protecao(tmp_path, monkeypatch
     resultado = _run_protegido(service, tarefas, tmp_path, monkeypatch)
 
     assert resultado.status == ExecutionStatus.PARTIAL_SUCCESS
+    assert publicacoes == []
+
+
+class LoginRecusado(RuntimeError):
+    pass
+
+
+def _servico_que_lanca(falhas, publicacoes, executadas):
+    def executar(nome, _funcao):
+        executadas.append(nome)
+        for trecho, erro in falhas.items():
+            if trecho in nome:
+                raise erro
+        return ExecutionResult(status=ExecutionStatus.SUCCESS, message="8/8")
+
+    service = _servico_com_repescagem([], FakeTracker(), publicacoes)
+    service.executar_tarefa_com_retry = executar
+    return service
+
+
+def _titulos_e_boletos():
+    return {
+        "030206_BOT": RoutineTask(key="030206_BOT", name="Rotina 030206 Bot", runner=lambda u=None: None),
+        "120601_BOT": RoutineTask(key="120601_BOT", name="Rotina 120601 Bot", runner=lambda u=None: None),
+    }
+
+
+def test_boleto_com_erro_nao_impede_os_titulos(tmp_path, monkeypatch):
+    publicacoes, executadas = [], []
+    service = _servico_que_lanca({"030206": RuntimeError("sem PDF")}, publicacoes, executadas)
+
+    resultado = _run_protegido(service, _titulos_e_boletos(), tmp_path, monkeypatch, publicar_parcial=True)
+
+    assert resultado.status == ExecutionStatus.PARTIAL_SUCCESS
+    assert "sem PDF" in resultado.message
+    assert publicacoes == ["plano"]
+    assert "Rotina 120601 Bot" in executadas
+
+
+def test_repescagem_que_falha_mantem_as_unidades_boas(tmp_path, monkeypatch):
+    publicacoes = []
+    service = _servico_que_lanca({"REPESCAGEM": RuntimeError("0/1")}, publicacoes, [])
+    service.tracker = FakeTracker([{"Status": "ERRO SISTEMA", "Rotina": "Rotina 030206 Bot", "Unidade": "0640001"}])
+
+    resultado = _run_protegido(service, _titulos_e_boletos(), tmp_path, monkeypatch, publicar_parcial=True)
+
+    assert resultado.ok or resultado.status == ExecutionStatus.PARTIAL_SUCCESS
+    assert publicacoes == ["plano"]
+
+
+def test_parcial_nao_publica_quando_tudo_falhou(tmp_path, monkeypatch):
+    publicacoes = []
+    service = _servico_que_lanca({"Rotina": RuntimeError("fora do ar")}, publicacoes, [])
+
+    resultado = _run_protegido(service, _titulos_e_boletos(), tmp_path, monkeypatch, publicar_parcial=True)
+
+    assert resultado.status == ExecutionStatus.TECHNICAL_FAILURE
+    assert publicacoes == []
+
+
+def test_login_recusado_para_na_primeira_rotina(tmp_path, monkeypatch):
+    publicacoes, executadas = [], []
+    service = _servico_que_lanca({"Rotina": LoginRecusado("senha")}, publicacoes, executadas)
+
+    resultado = _run_protegido(service, _titulos_e_boletos(), tmp_path, monkeypatch, publicar_parcial=True)
+
+    assert resultado.status == ExecutionStatus.TECHNICAL_FAILURE
+    assert executadas == ["Rotina 030206 Bot"]
+    assert publicacoes == []
+
+
+def test_sem_publicar_parcial_o_comportamento_antigo_continua(tmp_path, monkeypatch):
+    publicacoes = []
+    service = _servico_que_lanca({"030206": RuntimeError("sem PDF")}, publicacoes, [])
+
+    resultado = _run_protegido(service, _titulos_e_boletos(), tmp_path, monkeypatch)
+
+    assert resultado.status == ExecutionStatus.TECHNICAL_FAILURE
     assert publicacoes == []

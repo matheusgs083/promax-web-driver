@@ -2331,6 +2331,7 @@ def main(
         post_process_dirs=[pasta_intermediaria],
         automatic_repescagem=True,
         protect_artifacts_on_failure=True,
+        publicar_parcial=report_group.key == "bot_zap",
         download_workers=int(download_workers),
     )
     metadata = dict(result.metadata or {})

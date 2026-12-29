@@ -35,6 +35,8 @@ _SENSITIVE_LOG_PATTERN = re.compile(
     r"(\s*[:=]\s*)([^\s,;]+)"
 )
 _BEARER_LOG_PATTERN = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
+# Vezes que uma importacao e refeita quando o painel esta fora do ar.
+_MAX_TENTATIVAS_IMPORTACAO = 6
 _PROMAX_030206_UNIT_FILIAL_DEFAULTS = {
     "0640001": "1",
     "0640002": "2",
@@ -74,7 +76,7 @@ class WorkerConfig:
     backoff_initial_seconds: float = 2.0
     backoff_max_seconds: float = 60.0
     boleto_import_timeout_seconds: float = 900.0
-    job_timeout_seconds: float = 1500.0
+    job_timeout_seconds: float = 2400.0
     visual_lock_enabled: bool = True
     visual_lock_file: str = ""
 
@@ -116,7 +118,7 @@ class WorkerConfig:
             backoff_initial_seconds=_env_float("PROMAX_WORKER_BACKOFF_INITIAL_SECONDS", 2.0),
             backoff_max_seconds=_env_float("PROMAX_WORKER_BACKOFF_MAX_SECONDS", 60.0),
             boleto_import_timeout_seconds=boleto_import_timeout_seconds,
-            job_timeout_seconds=_env_float("PROMAX_WORKER_JOB_TIMEOUT_SECONDS", 1500.0),
+            job_timeout_seconds=_env_float("PROMAX_WORKER_JOB_TIMEOUT_SECONDS", 2400.0),
             visual_lock_enabled=_env_bool("PROMAX_VISUAL_LOCK_ENABLED", True),
             visual_lock_file=os.environ.get("PROMAX_VISUAL_LOCK_FILE", ""),
         )
@@ -493,6 +495,45 @@ class PromaxWorker:
 
         return stop
 
+    def _importacoes_pos_execucao(self) -> list[Callable[..., None]]:
+        # A Liga Entrega vem primeiro: precisa receber os arquivos mesmo quando
+        # alguma importacao legada falhar.
+        return [
+            self._upload_liga_entrega_reports_if_needed,
+            self._import_030206_boletos_if_needed,
+            self._import_020304_estoque_if_needed,
+            self._import_031120_relatorio_if_needed,
+            self._import_03114902_relatorio_if_needed,
+            self._import_120601_inadimplencia_if_needed,
+            self._import_020220_comodatos_if_needed,
+            self._import_030237_giro_if_needed,
+            self._import_0105070402_dclientes_if_needed,
+            self._import_0112_dmateriais_if_needed,
+            self._import_031702_documentacao_if_needed,
+            self._import_0120_colaboradores_if_needed,
+            self._import_012012_coordenadas_if_needed,
+            self._import_030111_critica_if_needed,
+            self._import_cora_critica_if_needed,
+            self._import_cora_estoque_if_needed,
+        ]
+
+    @staticmethod
+    def _resultado_com_pendencia(
+        result: PromaxRunResult, pendencia: str, detalhes: Mapping[str, Any]
+    ) -> PromaxRunResult:
+        original_status = normalize_status(result.status)
+        final_status = "partial_success" if original_status == "success" else original_status
+        return PromaxRunResult(
+            status=final_status,
+            return_code=result.return_code,
+            child_pid=result.child_pid,
+            cancelled=result.cancelled,
+            stopped=result.stopped,
+            error=result.error if final_status == "failed" else None,
+            message=f"{result.message or 'Execucao concluida.'} {pendencia}",
+            details={**dict(result.details or {}), **detalhes},
+        )
+
     def _finish_with_retry(
         self,
         job: Mapping[str, Any],
@@ -501,36 +542,48 @@ class PromaxWorker:
         result: PromaxRunResult,
     ) -> PromaxRunResult:
         backoff = self.config.backoff_initial_seconds
-        post_import_attempted = False
         sync_completed = False
         final_result = result
+        importacoes_pendentes = deque(self._importacoes_pos_execucao())
+        tentativas_importacao = 0
+        falhas_importacao: list[str] = []
         stop_keepalive = self._start_finalization_keepalive(job_id, lease_token)
         try:
             while True:
                 try:
                     self._flush_logs()
-                    if not post_import_attempted:
-                        # A Liga Entrega precisa receber os arquivos do job mesmo
-                        # quando alguma importacao legada (031120/03114902 etc.)
-                        # falhar. Essas importacoes sao complementares e nao
-                        # podem bloquear os cards da Liga.
-                        self._upload_liga_entrega_reports_if_needed(job, job_id, lease_token, result)
-                        self._import_030206_boletos_if_needed(job, job_id, lease_token, result)
-                        self._import_020304_estoque_if_needed(job, job_id, lease_token, result)
-                        self._import_031120_relatorio_if_needed(job, job_id, lease_token, result)
-                        self._import_03114902_relatorio_if_needed(job, job_id, lease_token, result)
-                        self._import_120601_inadimplencia_if_needed(job, job_id, lease_token, result)
-                        self._import_020220_comodatos_if_needed(job, job_id, lease_token, result)
-                        self._import_030237_giro_if_needed(job, job_id, lease_token, result)
-                        self._import_0105070402_dclientes_if_needed(job, job_id, lease_token, result)
-                        self._import_0112_dmateriais_if_needed(job, job_id, lease_token, result)
-                        self._import_031702_documentacao_if_needed(job, job_id, lease_token, result)
-                        self._import_0120_colaboradores_if_needed(job, job_id, lease_token, result)
-                        self._import_012012_coordenadas_if_needed(job, job_id, lease_token, result)
-                        self._import_030111_critica_if_needed(job, job_id, lease_token, result)
-                        self._import_cora_critica_if_needed(job, job_id, lease_token, result)
-                        self._import_cora_estoque_if_needed(job, job_id, lease_token, result)
-                        post_import_attempted = True
+                    # Cada importacao roda uma unica vez. Uma recusa do painel nao
+                    # refaz as anteriores nem impede as seguintes: antes, um CSV
+                    # recusado repetia tudo sem parar e prendia a fila por horas.
+                    while importacoes_pendentes:
+                        try:
+                            importacoes_pendentes[0](job, job_id, lease_token, result)
+                        except PromaxApiUnavailable as exc:
+                            tentativas_importacao += 1
+                            if tentativas_importacao < _MAX_TENTATIVAS_IMPORTACAO:
+                                raise
+                            falhas_importacao.append(str(exc))
+                        except PromaxApiError as exc:
+                            if exc.status_code == 409:
+                                raise
+                            falhas_importacao.append(str(exc))
+                        except (PromaxClientError, ValueError, OSError) as exc:
+                            falhas_importacao.append(str(exc))
+                        importacoes_pendentes.popleft()
+                        tentativas_importacao = 0
+                    if falhas_importacao and final_result is result:
+                        detalhe = " | ".join(falhas_importacao)
+                        self.logger.error("Importacao no painel falhou para job %s: %s", job_id, detalhe)
+                        self._send_log(
+                            job_id,
+                            lease_token,
+                            f"Parte dos arquivos nao entrou no painel: {detalhe}",
+                            "error",
+                            {"event": "post_import_failed", "errors": falhas_importacao},
+                        )
+                        final_result = self._resultado_com_pendencia(
+                            result, f"Falha ao importar no painel: {detalhe}", {"import_errors": falhas_importacao}
+                        )
                     if not sync_completed:
                         self._sync_pending_partial_results(job, job_id, lease_token)
                         self._sync_financeiro_fechamento_if_needed(
@@ -565,21 +618,10 @@ class PromaxWorker:
                     self.logger.error("Sincronizacao/finalizacao rejeitada para job %s: %s", job_id, exc)
                     if sync_completed:
                         return final_result
-                    original_status = normalize_status(result.status)
-                    final_status = "partial_success" if original_status == "success" else original_status
-                    final_result = PromaxRunResult(
-                        status=final_status,
-                        return_code=result.return_code,
-                        child_pid=result.child_pid,
-                        cancelled=result.cancelled,
-                        stopped=result.stopped,
-                        error=result.error if final_status == "failed" else None,
-                        message=(
-                            f"{result.message or 'Execucao concluida.'} "
-                            f"Falha ao sincronizar/finalizar: {exc}"
-                        ),
-                        details=dict(result.details or {}),
+                    final_result = self._resultado_com_pendencia(
+                        final_result, f"Falha ao sincronizar/finalizar: {exc}", {"sync_error": str(exc)}
                     )
+                    sync_completed = True
                 except (PromaxClientError, ValueError, OSError) as exc:
                     self.logger.error("Sincronizacao/finalizacao rejeitada para job %s: %s", job_id, exc)
                     if sync_completed:
@@ -1264,7 +1306,15 @@ class PromaxWorker:
         )
         if run_started_at_epoch is None:
             return
-        no_content_units = _promax_no_content_units(result.details)
+        no_content_units = _promax_no_content_units(result.details, rotina="120601")
+        # A importacao troca a base inteira. Por isso junta os arquivos do dia (a
+        # retentativa baixa so a revenda que faltou) e exige todas as revendas.
+        inicio_do_dia = min(
+            run_started_at_epoch,
+            datetime.fromtimestamp(run_started_at_epoch)
+            .replace(hour=0, minute=0, second=0, microsecond=0)
+            .timestamp(),
+        )
 
         csv_paths = sorted(
             path
@@ -1272,10 +1322,30 @@ class PromaxWorker:
             if (
                 path.is_file()
                 and not path.name.startswith(".")
-                and _arquivo_pertence_execucao_atual(path, run_started_at_epoch)
+                and _arquivo_pertence_execucao_atual(path, inicio_do_dia)
                 and not _arquivo_de_unidade_sem_conteudo(path, no_content_units)
             )
         )
+        if not any(_arquivo_pertence_execucao_atual(path, run_started_at_epoch) for path in csv_paths):
+            csv_paths = []
+        esperadas = set(_promax_030206_unit_filial_map())
+        cobertas = len(csv_paths) + len(no_content_units & esperadas)
+        if csv_paths and cobertas < len(esperadas):
+            self._send_log(
+                job_id,
+                lease_token,
+                (
+                    f"Titulos 120601_BOT nao importados: {cobertas} de {len(esperadas)} revendas "
+                    "baixadas hoje. A base anterior foi mantida para nao apagar os titulos das que faltam."
+                ),
+                "warning",
+                {
+                    "event": "promax_120601_auto_import_incomplete",
+                    "files": [path.name for path in csv_paths],
+                    "no_content_units": sorted(no_content_units),
+                },
+            )
+            return
         if not csv_paths:
             self._send_log(
                 job_id,
@@ -1993,6 +2063,7 @@ class PromaxWorker:
             raise ValueError("O driver Cora não informou o vínculo entre unidade e arquivo da grade de estoque.")
         imported = 0
         skipped: list[str] = []
+        recusadas: list[str] = []
         for raw_unit in raw_units:
             if not isinstance(raw_unit, Mapping):
                 raise ValueError("O driver Cora informou uma unidade de estoque inválida.")
@@ -2005,13 +2076,20 @@ class PromaxWorker:
                 skipped.append(f"{unit or 'sem codigo'}:{path.name}")
                 continue
             self._heartbeat_active_job(job_id, lease_token)
-            response = self.client.import_cora_estoque_csv(
-                job_id=job_id,
-                lease_token=lease_token,
-                filial=filial,
-                filename=path.name,
-                csv_bytes=path.read_bytes(),
-            )
+            try:
+                response = self.client.import_cora_estoque_csv(
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    filial=filial,
+                    filename=path.name,
+                    csv_bytes=path.read_bytes(),
+                )
+            except (PromaxApiError, ValueError) as exc:
+                if isinstance(exc, PromaxApiError) and exc.status_code == 409:
+                    raise
+                # Filial com grade vazia: as outras precisam entrar mesmo assim.
+                recusadas.append(f"filial {filial} ({path.name}): {exc}")
+                continue
             self._heartbeat_active_job(job_id, lease_token)
             result_payload = response.get("result") if isinstance(response, Mapping) else {}
             self._send_log(
@@ -2036,7 +2114,7 @@ class PromaxWorker:
                 "warning",
                 {"event": "cora_estoque_auto_import_unmapped", "files": skipped},
             )
-        if not imported:
+        if not imported and not recusadas:
             raise ValueError("Nenhum CSV Stock_Product foi associado a uma filial configurada no painel.")
         self._send_log(
             job_id,
@@ -2045,6 +2123,8 @@ class PromaxWorker:
             "info",
             {"event": "cora_estoque_auto_import_success", "imported": imported, "skipped": skipped},
         )
+        if recusadas:
+            raise ValueError("Grade recusada: " + "; ".join(recusadas))
 
     def _import_csv_folder_if_needed(
         self,
@@ -2583,9 +2663,24 @@ def _promax_filename_score(name: str, *, preferred_tokens: Sequence[str] = ()) -
     return 1
 
 
-def _promax_no_content_units(result_details: Mapping[str, Any] | None) -> set[str]:
+def _promax_no_content_units(
+    result_details: Mapping[str, Any] | None, *, rotina: str | None = None
+) -> set[str]:
+    """Revendas sem conteudo; com ``rotina``, so as daquela rotina.
+
+    Um job junta varias rotinas: revenda sem boleto pode ter titulo.
+    """
     if not isinstance(result_details, Mapping):
         return set()
+    detalhes = result_details.get("no_content_unit_details")
+    if rotina and isinstance(detalhes, list) and detalhes:
+        return {
+            str(item.get("unit") or "").strip()
+            for item in detalhes
+            if isinstance(item, Mapping)
+            and rotina in str(item.get("routine") or "")
+            and str(item.get("unit") or "").strip()
+        }
     raw_units = result_details.get("no_content_units")
     units: set[str] = set()
     if isinstance(raw_units, Sequence) and not isinstance(raw_units, (str, bytes, bytearray)):

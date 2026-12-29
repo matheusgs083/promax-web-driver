@@ -7,10 +7,11 @@ import os
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from workers.promax_client import PromaxApiUnavailable, PromaxClient, normalize_status
+from workers.promax_client import PromaxApiError, PromaxApiUnavailable, PromaxClient, normalize_status
 from workers.promax_runner import (
     PromaxRunResult,
     PromaxRunner,
@@ -731,16 +732,17 @@ class PromaxClientTests(unittest.TestCase):
         self.assertEqual(len(duplicate_log), 1)
         self.assertEqual(duplicate_log[0].kwargs["data"]["unit"], "3480005")
 
-    def test_120601_bot_imports_all_csvs_in_one_batch(self) -> None:
+    def _importar_120601(self, arquivos, *, status="success", unidades=None, detalhes=None):
+        """``arquivos``: nome -> segundos em relacao ao inicio do job."""
+        inicio = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
         with tempfile.TemporaryDirectory() as temp_dir:
             source_dir = Path(temp_dir)
-            (source_dir / "2026-07 Sousa.csv").write_bytes(b"Cliente;Valor\n1;10\n")
-            (source_dir / "2026-07 Patos.csv").write_bytes(b"Cliente;Valor\n2;20\n")
+            for nome, desvio in arquivos.items():
+                caminho = source_dir / nome
+                caminho.write_bytes(b"Cliente;Valor\n1;10\n")
+                os.utime(caminho, (inicio + desvio, inicio + desvio))
             client = Mock()
-            client.import_inadimplencia_csvs.return_value = {
-                "ok": True,
-                "result": {"file_count": 2, "rows": 2, "batch_id": 42},
-            }
+            client.import_inadimplencia_csvs.return_value = {"ok": True, "result": {"rows": 1, "batch_id": 42}}
             worker = PromaxWorker(
                 config=WorkerConfig(
                     api_url="http://localhost:8080",
@@ -755,37 +757,60 @@ class PromaxClientTests(unittest.TestCase):
                 runner=Mock(),
                 catalog_provider=None,
             )
-
             worker._import_120601_inadimplencia_if_needed(
-                {
-                    "payload": {
-                        "routines": ["120601_BOT"],
-                        "units": ["0640001", "2210003"],
-                        "end_date": "2026-07-21",
-                    }
-                },
+                {"payload": {"routines": ["120601_BOT", "030206_BOT"], "units": unidades or []}},
                 "job-1",
                 "lease-token",
                 PromaxRunResult(
-                    status="success",
+                    status=status,
                     return_code=0,
                     child_pid=123,
                     details={
-                        "run_started_at_epoch": 1.0,
-                        "metadata": {
-                            "publication_mapping": {
-                                str(source_dir.parent / "120601 bot"): str(source_dir),
-                            }
-                        }
+                        "run_started_at_epoch": inicio,
+                        "metadata": {"publication_mapping": {str(source_dir.parent / "120601 bot"): str(source_dir)}},
+                        **(detalhes or {}),
                     },
                 ),
             )
+        return client
 
+    def test_120601_bot_imports_all_csvs_in_one_batch(self) -> None:
+        client = self._importar_120601({f"{n}.csv": 60 for n in range(1, 9)})
         client.import_inadimplencia_csvs.assert_called_once()
-        call_kwargs = client.import_inadimplencia_csvs.call_args.kwargs
-        self.assertEqual(call_kwargs["reference_date"], _current_reference_date())
-        self.assertEqual(sorted(call_kwargs["files"]), ["2026-07 Patos.csv", "2026-07 Sousa.csv"])
+        kwargs = client.import_inadimplencia_csvs.call_args.kwargs
+        self.assertEqual(kwargs["reference_date"], _current_reference_date())
+        self.assertEqual(len(kwargs["files"]), 8)
         self.assertEqual(client.heartbeat_job.call_count, 2)
+
+    def test_120601_importa_quando_so_o_boleto_falhou(self) -> None:
+        client = self._importar_120601({f"{n}.csv": 60 for n in range(1, 9)}, status="partial_success")
+        client.import_inadimplencia_csvs.assert_called_once()
+
+    def test_120601_incompleto_nao_apaga_as_outras_revendas(self) -> None:
+        client = self._importar_120601({f"{n}.csv": 60 for n in range(1, 8)}, status="partial_success")
+        client.import_inadimplencia_csvs.assert_not_called()
+
+    def test_120601_retentativa_de_uma_revenda_junta_os_arquivos_do_dia(self) -> None:
+        arquivos = {f"{n}.csv": -600 for n in range(1, 8)} | {"8.csv": 60}
+        client = self._importar_120601(arquivos, unidades=["3610008"])
+        self.assertEqual(len(client.import_inadimplencia_csvs.call_args.kwargs["files"]), 8)
+
+    def test_120601_nao_usa_arquivo_de_ontem(self) -> None:
+        arquivos = {f"{n}.csv": -86400 for n in range(1, 8)} | {"8.csv": 60}
+        self._importar_120601(arquivos).import_inadimplencia_csvs.assert_not_called()
+
+    def test_120601_revenda_sem_boleto_nao_conta_como_sem_titulo(self) -> None:
+        sem_boleto = {
+            "no_content_units": ["3610007"],
+            "no_content_unit_details": [{"unit": "3610007", "routine": "Rotina 030206 Bot"}],
+        }
+        sete = {f"{n}.csv": 60 for n in range(1, 8)}
+        self._importar_120601(sete, detalhes=sem_boleto).import_inadimplencia_csvs.assert_not_called()
+        sem_titulo = {
+            "no_content_units": ["3610007"],
+            "no_content_unit_details": [{"unit": "3610007", "routine": "Rotina 120601 Bot"}],
+        }
+        self._importar_120601(sete, detalhes=sem_titulo).import_inadimplencia_csvs.assert_called_once()
 
     def test_020304_bot_imports_stock_csvs_by_unit(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1775,6 +1800,88 @@ class PromaxClientTests(unittest.TestCase):
             )
 
         client.import_critica_csvs.assert_not_called()
+
+
+class FinalizacaoComImportacaoRecusadaTests(unittest.TestCase):
+    def _worker(self, client):
+        worker = PromaxWorker(
+            config=WorkerConfig(
+                api_url="http://localhost:8080",
+                token="token",
+                worker_id="worker",
+                driver_dir="C:/driver",
+                python_executable="C:/driver/python.exe",
+                lease_seconds=960,
+            ),
+            client=client,
+            runner=Mock(),
+            visual_lock=_FakeVisualLock(),
+        )
+        return worker
+
+    def _grade(self, erro):
+        client = Mock()
+
+        def importar(*, filial, **_kwargs):
+            if filial == "5":
+                raise erro
+            return {"ok": True, "result": {"items": 1}}
+
+        client.import_cora_estoque_csv.side_effect = importar
+        with tempfile.TemporaryDirectory() as temp_dir:
+            unidades = []
+            for codigo in ("487570", "1036580", "1045180"):
+                caminho = Path(temp_dir) / f"{codigo}.csv"
+                caminho.write_bytes(b"x")
+                unidades.append({"code": codigo, "file": str(caminho)})
+            with patch("workers.promax_worker.time.sleep"):
+                final = self._worker(client)._finish_with_retry(
+                    {"id": "j", "job_type": "cora_estoque", "payload": {"category": "cora_estoque"}},
+                    "j",
+                    "lease",
+                    PromaxRunResult(status="success", return_code=0, child_pid=1, details={"units": unidades}),
+                )
+        return client, final
+
+    def test_grade_recusada_nao_repete_para_sempre_nem_barra_as_outras(self) -> None:
+        client, final = self._grade(PromaxApiError(422, "sem produtos"))
+        filiais = [c.kwargs["filial"] for c in client.import_cora_estoque_csv.call_args_list]
+        self.assertEqual(filiais, ["1", "5", "8"])
+        self.assertEqual(final.status, "partial_success")
+        self.assertIn("filial 5", final.message)
+        client.finish.assert_called_once()
+
+    def test_painel_fora_do_ar_tem_limite_de_tentativas(self) -> None:
+        client, final = self._grade(PromaxApiUnavailable("HTTP 500"))
+        self.assertLessEqual(client.import_cora_estoque_csv.call_count, 12)
+        self.assertEqual(final.status, "partial_success")
+        client.finish.assert_called_once()
+
+    def test_importacao_que_falha_nao_impede_a_seguinte(self) -> None:
+        client = Mock()
+        worker = self._worker(client)
+        depois = Mock()
+        primeira = Mock(side_effect=PromaxApiError(400, "recusado"))
+        with patch.object(worker, "_importacoes_pos_execucao", return_value=[primeira, depois]):
+            final = worker._finish_with_retry(
+                {"id": "j", "payload": {}}, "j", "lease", PromaxRunResult(status="success", return_code=0, child_pid=1)
+            )
+        primeira.assert_called_once()
+        depois.assert_called_once()
+        self.assertEqual(final.status, "partial_success")
+
+    def test_sincronizacao_recusada_finaliza_uma_vez(self) -> None:
+        client = Mock()
+        worker = self._worker(client)
+        with patch.object(
+            worker, "_sync_financeiro_fechamento_if_needed", side_effect=PromaxApiError(422, "mapa invalido")
+        ) as sync:
+            final = worker._finish_with_retry(
+                {"id": "j", "payload": {}}, "j", "lease", PromaxRunResult(status="success", return_code=0, child_pid=1)
+            )
+        sync.assert_called_once()
+        self.assertEqual(final.status, "partial_success")
+        client.finish.assert_called_once()
 
 
 class PromaxPartialSyncTests(unittest.TestCase):
