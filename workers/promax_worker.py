@@ -2944,9 +2944,13 @@ def main() -> int:
         return 2
 
     LOGGER.info("Worker Promax iniciado (pid=%s).", os.getpid())
-    bees = LeitorBeesCompanheiro(pasta=Path(config.driver_dir) / "bees-web-driver", python=config.python_executable)
+    pasta_bees = Path(config.driver_dir) / "bees-web-driver"
+    bees = LeitorBeesCompanheiro(pasta=pasta_bees, python=config.python_executable)
+    excecoes = LeitorBeesCompanheiro(pasta=pasta_bees, python=config.python_executable, usuario_env="BEES_ONE_USER", script="excecoes.py", nome="Robô das exceções do BEES One")
     if bees.ligar():
         LOGGER.info("Leitor do BEES ligado, fora da fila do Promax.")
+    if excecoes.ligar():
+        LOGGER.info("Robo das excecoes do BEES One ligado, fora da fila do Promax.")
     try:
         worker.run_forever()
     except KeyboardInterrupt:
@@ -2956,6 +2960,7 @@ def main() -> int:
         raise
     finally:
         bees.desligar()
+        excecoes.desligar()
     LOGGER.info("Worker Promax encerrado.")
     return 0
 

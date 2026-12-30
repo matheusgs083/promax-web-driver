@@ -18,7 +18,7 @@ from selenium.webdriver.common.by import By
 
 from config import BeesSettings
 
-CAMPO_EMAIL = "input#signInName, input#email, input#i0116, input[type='email'], input[name='loginfmt']"
+CAMPO_EMAIL = "input#signInName, input[placeholder*='email' i], input#email, input#i0116, input[type='email'], input[name='loginfmt']"
 CAMPO_SENHA = "input[type='password']"
 BOTAO = "#continue, #next, #idSIButton9, button[type='submit'], input[type='submit']"
 ERROS = ".error.itemLevel, .error.pageLevel, #claimVerificationServerError, #usernameError, #passwordError"
@@ -47,16 +47,21 @@ def abrir_navegador(settings: BeesSettings) -> Any:
 
 
 def obter_token(settings: BeesSettings, *, abrir: Callable[[BeesSettings], Any] = abrir_navegador) -> str:
+    return entrar(settings, f"{settings.portal}/routes", lambda registros: token_nas_chamadas(registros, settings.api), abrir=abrir)
+
+
+def entrar(settings: Any, inicio: str, extrair: Callable[[list[dict[str, Any]]], Any], *, abrir: Callable[[Any], Any] = abrir_navegador) -> Any:
+    """Entra no portal e devolve o que ``extrair`` achar nas chamadas que a própria tela fez."""
     navegador = abrir(settings)
     try:
         navegador.set_page_load_timeout(settings.espera_login)
-        navegador.get(f"{settings.portal}/routes")
+        navegador.get(inicio)
         limite = time.monotonic() + settings.espera_login
         email_enviado = senha_enviada = False
         while time.monotonic() < limite:
-            token = token_nas_chamadas(_registros(navegador), settings.api)
-            if token:
-                return token
+            achado = extrair(_registros(navegador))
+            if achado:
+                return achado
             try:
                 erro = _texto_visivel(navegador, ERROS)
                 if erro and email_enviado:
@@ -76,7 +81,7 @@ def obter_token(settings: BeesSettings, *, abrir: Callable[[BeesSettings], Any] 
         onde = urlsplit(navegador.current_url).hostname or ""
         if any(onde.endswith(host) for host in HOSTS_LOGIN):
             raise LoginIncompleto("O login do BEES não terminou. Pode ter pedido um código ou outra confirmação: entre uma vez pelo navegador e confira.")
-        raise LoginIncompleto("Entrei no portal, mas ele não chamou a API de rotas a tempo.")
+        raise LoginIncompleto("Entrei no portal, mas ele não carregou a tela a tempo.")
     finally:
         try:
             navegador.quit()

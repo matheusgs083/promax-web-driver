@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import unittest
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from config import OneSettings  # noqa: E402
+from excecoes import AcessoVencido, BeesOne, Recusada, SemResposta, acesso_nas_chamadas, atender  # noqa: E402
+from login import LoginRecusado  # noqa: E402
+
+SETTINGS = OneSettings(usuario="u", senha="s3nh4", central="http://central", token_central="t0k3n")
+PEDIDO = {"id": 7, "filial": "4", "centro": "747548", "cliente": "11633", "documento": "91056551453", "nome": "RC", "tipo": "inclusao", "data_entrega": "2026-12-31", "prazo_data": "2026-12-30", "prazo_hora": "17:00"}
+CLIENTES = [{"code": "11633", "document": "20637911000131"}, {"code": "11633", "document": "91056551453"}]
+
+
+def _gravada(**muda: Any) -> dict[str, Any]:
+    return {"type": "Inclusion", "date": "2026-12-31", "expiration": {"date": "2026-12-30", "time": "17:00:00"}, "ddc": {"code": "747548", "name": "Sumé"}, "client": {"vendorAccountId": "91056551453"}, **muda}
+
+
+class Resposta:
+    is_redirect = False
+
+    def __init__(self, status: int, corpo: Any = None) -> None:
+        self.status_code, self._corpo, self.text = status, corpo, json.dumps(corpo)
+
+    def json(self) -> Any:
+        return self._corpo
+
+
+class Portal:
+    """BEES One de mentira: grava o que recebe, como a tela."""
+
+    def __init__(self, existentes: Any = (), *, post: Any = None, gravar: Any = True) -> None:
+        self.lista, self.post, self.gravar = list(existentes), post, gravar
+        self.lancados: list[Any] = []
+        self.urls: list[str] = []
+
+    def request(self, metodo: str, url: str, *, headers: Any, timeout: int, allow_redirects: bool, json: Any = None) -> Resposta:
+        self.urls.append(url)
+        if metodo == "POST":
+            self.lancados.append(json)
+            if isinstance(self.post, Exception):
+                raise self.post
+            if self.gravar:
+                self.lista.append(self.gravar if isinstance(self.gravar, dict) else _gravada())
+            return self.post or Resposta(201, {"successes": [1], "failures": []})
+        if "distribution-centers" in url:
+            return Resposta(200, {"content": [{"ddcCode": "747548"}, {"ddcCode": "747530"}]})
+        consulta = parse_qs(urlsplit(url).query)
+        return Resposta(200, CLIENTES if "resumed" in consulta["urlRequest"][0] else {"content": self.lista, "totalPages": 1})
+
+
+def _one(portal: Any) -> BeesOne:
+    one = BeesOne(SETTINGS, http=portal, dormir=lambda _: None)
+    one.usar({"authorization": "Bearer x", "vendorid": "v"})
+    return one
+
+
+class LancarTest(unittest.TestCase):
+    def test_lanca_igual_a_tela_no_cliente_do_documento(self) -> None:
+        portal = Portal()
+        self.assertEqual(_one(portal).lancar(PEDIDO), ("salva", ""))
+        self.assertEqual(portal.lancados[0]["postRuleInclusion"], [{
+            "deliveryDate": "2026-12-31", "audienceName": None, "type": "ClientOnly", "clientDocument": "91056551453", "flexible": False,
+            "localExpirationDate": "2026-12-30", "localExpirationTime": "17:00",
+        }])
+        self.assertTrue(portal.urls[0].endswith("api?urlRequest=delivery-window/api/v2/Client/resumed&search=11633"))
+
+    def test_exclusao_vai_sem_prazo(self) -> None:
+        portal = Portal(gravar=_gravada(type="Exclusion", expiration=None))
+        self.assertEqual(_one(portal).lancar({**PEDIDO, "tipo": "exclusao", "prazo_data": "", "prazo_hora": ""})[0], "salva")
+        self.assertEqual((portal.lancados[0]["postRuleInclusion"], len(portal.lancados[0]["postRuleExclusion"])), ([], 1))
+
+    def test_nao_repete_o_que_ja_existe(self) -> None:
+        portal = Portal([_gravada()])
+        self.assertEqual(_one(portal).lancar(PEDIDO)[0], "ja_existia")
+        for outra in (_gravada(expiration={"date": "2026-12-30", "time": "12:00:00"}), _gravada(ddc={"code": "747530"})):
+            portal = Portal([outra])
+            with self.assertRaises(Recusada):
+                _one(portal).lancar(PEDIDO)
+            self.assertEqual(portal.lancados, [])
+
+    def test_documento_diferente_nao_lanca(self) -> None:
+        portal = Portal()
+        with self.assertRaises(Recusada):
+            _one(portal).lancar({**PEDIDO, "documento": "11111111111"})
+        with self.assertRaisesRegex(Recusada, "dRevendas"):
+            _one(portal).lancar({**PEDIDO, "centro": ""})
+        self.assertEqual(portal.lancados, [])
+
+    def test_so_diz_salva_quando_aparece_na_lista(self) -> None:
+        self.assertEqual(_one(Portal(gravar=False)).lancar(PEDIDO)[0], "conferir")
+        self.assertEqual(_one(Portal(gravar=_gravada(ddc={"code": "747530"}))).lancar(PEDIDO)[0], "conferir")
+
+    def test_recusa_e_falta_de_resposta(self) -> None:
+        with self.assertRaisesRegex(Recusada, "a data já passou"):
+            _one(Portal(post=Resposta(200, {"successes": [], "failures": [{"reason": "EarlierDate"}]}), gravar=False)).lancar(PEDIDO)
+        with self.assertRaises(Recusada):
+            _one(Portal(post=Resposta(400, {}), gravar=False)).lancar(PEDIDO)
+        for ruim in (requests.Timeout(), Resposta(502)):
+            with self.assertRaises(SemResposta):
+                _one(Portal(post=ruim, gravar=False)).lancar(PEDIDO)
+
+
+class AcessoTest(unittest.TestCase):
+    def _registro(self, url: str, **cabecalhos: str) -> dict[str, Any]:
+        return {"message": json.dumps({"message": {"method": "Network.requestWillBeSent", "params": {"request": {"url": url, "headers": cabecalhos}}}})}
+
+    def test_so_pega_o_token_mandado_para_o_bees_one(self) -> None:
+        certo = {"Authorization": "Bearer abc", "vendorId": "v", "country": "BR", "Cookie": "x"}
+        api = "/api/flexdelivery-bff/api?urlRequest=x"
+        self.assertEqual(acesso_nas_chamadas([self._registro(f"https://outro.com{api}", **certo), self._registro(f"https://one.bees.com{api}")], SETTINGS.portal), {})
+        self.assertEqual(acesso_nas_chamadas([self._registro(f"https://one.bees.com{api}", **certo)], SETTINGS.portal), {"authorization": "Bearer abc", "vendorid": "v", "country": "BR"})
+        self.assertNotIn("s3nh4", repr(SETTINGS))
+
+
+class Central:
+    def __init__(self, parar: threading.Event) -> None:
+        self.parar, self.falas = parar, []
+
+    def post(self, url: str, *, json: Any, headers: Any, timeout: int) -> Any:
+        self.falas.append((url.rsplit("excecoes/", 1)[1], json))
+        primeira = len(self.falas) == 1
+        if not primeira:
+            self.parar.set()
+
+        class R:
+            def raise_for_status(self) -> None: ...
+
+            def json(self) -> Any:
+                return {"excecoes": [PEDIDO] if primeira else []}
+
+        return R()
+
+
+class AtenderTest(unittest.TestCase):
+    def _rodar(self, one: Any, entrar: Any) -> list[Any]:
+        parar = threading.Event()
+        central = Central(parar)
+        atender(SETTINGS, entrar, parar=parar, log=lambda _: None, one=one, http=central, computador="PC", espera=0)
+        return central.falas
+
+    def test_devolve_o_resultado(self) -> None:
+        falas = self._rodar(BeesOne(SETTINGS, http=Portal(), dormir=lambda _: None), lambda: {"authorization": "Bearer x"})
+        self.assertEqual((falas[0][1]["ligou"], falas[0][1]["centros"]), (True, []))
+        self.assertEqual(falas[1], ("7/resultado", {"worker": "PC", "status": "salva", "mensagem": ""}))
+
+    def test_acesso_vencido_entra_de_novo_uma_vez(self) -> None:
+        class Vencido(BeesOne):
+            vezes = 0
+
+            def lancar(self, pedido: Any) -> Any:
+                self.vezes += 1
+                if self.vezes == 1:
+                    raise AcessoVencido
+                return "salva", ""
+
+        entradas: list[int] = []
+        falas = self._rodar(Vencido(SETTINGS, http=Portal()), lambda: entradas.append(1) or {"authorization": "x"})
+        self.assertEqual((len(entradas), falas[1][1]["status"]), (2, "salva"))
+
+    def test_descobre_os_cdds_da_conta(self) -> None:
+        parar = threading.Event()
+
+        class Ociosa(Central):
+            def post(self, url: str, **k: Any) -> Any:
+                resposta = super().post(url, **k)
+                resposta.json = lambda: {"excecoes": []}
+                return resposta
+
+        central = Ociosa(parar)
+        atender(SETTINGS, lambda: {"authorization": "Bearer x"}, parar=parar, log=lambda _: None, one=BeesOne(SETTINGS, http=Portal()), http=central, computador="PC", espera=0)
+        self.assertEqual([f[1]["centros"] for f in central.falas], [[], ["747548", "747530"]])
+
+    def test_senha_recusada_trava_e_nao_insiste(self) -> None:
+        def recusar() -> Any:
+            raise LoginRecusado("Senha errada.")
+
+        self.assertEqual([f[0] for f in self._rodar(BeesOne(SETTINGS, http=Portal()), recusar)], ["proximas", "travar"])
+
+
+if __name__ == "__main__":
+    unittest.main()
