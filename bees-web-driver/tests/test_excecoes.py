@@ -6,6 +6,7 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import requests
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from config import OneSettings  # noqa: E402
 from excecoes import AcessoVencido, BeesOne, Recusada, SemResposta, acesso_nas_chamadas, atender  # noqa: E402
+import login  # noqa: E402
 from login import LoginRecusado  # noqa: E402
 
 SETTINGS = OneSettings(usuario="u", senha="s3nh4", central="http://central", token_central="t0k3n")
@@ -120,6 +122,30 @@ class AcessoTest(unittest.TestCase):
         self.assertEqual(acesso_nas_chamadas([self._registro(f"https://outro.com{api}", **certo), self._registro(f"https://one.bees.com{api}")], SETTINGS.portal), {})
         self.assertEqual(acesso_nas_chamadas([self._registro(f"https://one.bees.com{api}", **certo)], SETTINGS.portal), {"authorization": "Bearer abc", "vendorid": "v", "country": "BR"})
         self.assertNotIn("s3nh4", repr(SETTINGS))
+
+    def test_serve_o_acesso_da_tela_de_cdds_que_abre_depois_do_login(self) -> None:
+        cdds = "https://one.bees.com/api/bees-one-da-distribution-center-bff/api/v1/distribution-centers?page=1"
+        self.assertTrue(acesso_nas_chamadas([self._registro(cdds, Authorization="Bearer abc", vendorId="v")], SETTINGS.portal))
+        self.assertEqual(acesso_nas_chamadas([self._registro(cdds, Authorization="Bearer abc")], SETTINGS.portal), {})
+
+    def test_reabre_a_tela_se_entrar_e_nada_aparecer(self) -> None:
+        class Navegador:
+            current_url = "https://one.bees.com/outra"
+            abertas: list[str] = []
+
+            def get(self, url: str) -> None:
+                self.abertas.append(url)
+
+            def set_page_load_timeout(self, _: float) -> None: ...
+
+            def quit(self) -> None: ...
+
+        senha = object()
+        visiveis = iter([senha])  # a senha aparece uma vez; depois já está dentro
+        nav = Navegador()
+        with patch.object(login, "_visivel", lambda *_: next(visiveis, None)), patch.object(login, "_texto_visivel", lambda *_: ""), patch.object(login, "_preencher", lambda *_: None), patch.object(
+            login, "_registros", lambda n: n.abertas), patch.object(login, "SEGUNDOS_PARA_REABRIR", 0.1), patch.object(login.time, "sleep", lambda _: None):
+            self.assertEqual(login.entrar(SETTINGS, "https://one.bees.com/x", lambda abertas: len(abertas) == 2 and "ok", abrir=lambda _: nav, reabrir=True), "ok")
 
 
 class Central:

@@ -22,6 +22,7 @@ CAMPO_EMAIL = "input#signInName, input[placeholder*='email' i], input#email, inp
 CAMPO_SENHA = "input[type='password']"
 BOTAO = "#continue, #next, #idSIButton9, button[type='submit'], input[type='submit']"
 ERROS = ".error.itemLevel, .error.pageLevel, #claimVerificationServerError, #usernameError, #passwordError"
+SEGUNDOS_PARA_REABRIR = 20.0
 HOSTS_LOGIN = ("b2clogin.com", "login.microsoftonline.com")
 
 
@@ -50,14 +51,18 @@ def obter_token(settings: BeesSettings, *, abrir: Callable[[BeesSettings], Any] 
     return entrar(settings, f"{settings.portal}/routes", lambda registros: token_nas_chamadas(registros, settings.api), abrir=abrir)
 
 
-def entrar(settings: Any, inicio: str, extrair: Callable[[list[dict[str, Any]]], Any], *, abrir: Callable[[Any], Any] = abrir_navegador) -> Any:
-    """Entra no portal e devolve o que ``extrair`` achar nas chamadas que a própria tela fez."""
+def entrar(settings: Any, inicio: str, extrair: Callable[[list[dict[str, Any]]], Any], *, abrir: Callable[[Any], Any] = abrir_navegador, reabrir: bool = False) -> Any:
+    """Entra no portal e devolve o que ``extrair`` achar nas chamadas que a própria tela fez.
+
+    ``reabrir``: já dentro do portal e sem achar nada, abre ``inicio`` mais uma vez.
+    """
     navegador = abrir(settings)
     try:
         navegador.set_page_load_timeout(settings.espera_login)
         navegador.get(inicio)
         limite = time.monotonic() + settings.espera_login
         email_enviado = senha_enviada = False
+        dentro_desde = 0.0
         while time.monotonic() < limite:
             achado = extrair(_registros(navegador))
             if achado:
@@ -75,6 +80,11 @@ def entrar(settings: Any, inicio: str, extrair: Callable[[list[dict[str, Any]]],
                     email_enviado = True
                 elif senha_enviada and (nao := _visivel(navegador, "#idBtn_Back")) is not None:
                     nao.click()  # "Continuar conectado?": não
+                elif reabrir and senha_enviada and urlsplit(navegador.current_url).hostname == urlsplit(inicio).hostname:
+                    dentro_desde = dentro_desde or time.monotonic()
+                    if time.monotonic() - dentro_desde > SEGUNDOS_PARA_REABRIR:
+                        reabrir = False
+                        navegador.get(inicio)
             except StaleElementReferenceException:
                 pass  # a tela trocou no meio da leitura
             time.sleep(0.5)

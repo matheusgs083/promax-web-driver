@@ -28,7 +28,9 @@ from config import OneSettings  # noqa: E402
 from login import LoginRecusado, entrar  # noqa: E402
 
 SEGUNDOS_ENTRE_PERGUNTAS = 5.0
-SEGUNDOS_PARA_ENTRAR_DE_NOVO = 300.0
+SEGUNDOS_PARA_ENTRAR_DE_NOVO = 120.0
+# Depois do login o portal abre a tela de CDDs, não a pedida: vale o acesso de qualquer uma das duas.
+APIS = ("/api/flexdelivery-bff/", "/api/bees-one-da-distribution-center-bff/")
 CABECALHOS = ("authorization", "country", "vendorid", "noorders")
 TIPOS = {"inclusao": "Inclusion", "exclusao": "Exclusion"}
 MOTIVOS = {
@@ -67,7 +69,7 @@ def acesso_nas_chamadas(registros: list[dict[str, Any]], portal: str) -> dict[st
             continue
         pedido = mensagem.get("params", {}).get("request", {})
         endereco = urlsplit(str(pedido.get("url") or ""))
-        if endereco.scheme != "https" or endereco.netloc != destino or not endereco.path.startswith("/api/flexdelivery-bff/"):
+        if endereco.scheme != "https" or endereco.netloc != destino or not endereco.path.startswith(APIS):
             continue
         cabecalhos = {nome.lower(): str(valor) for nome, valor in (pedido.get("headers") or {}).items() if nome.lower() in CABECALHOS}
         if cabecalhos.get("authorization", "").startswith("Bearer ") and cabecalhos.get("vendorid"):
@@ -243,6 +245,7 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
         raise AssertionError
 
     centros: list[str] = []
+    nota = ""  # por que ainda não entrou, para aparecer no painel
     entrar_em = 0.0  # descobre os CDDs assim que liga; se falhar, tenta mais tarde
     ligou, fora_do_ar = True, False
 
@@ -254,7 +257,7 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
 
     while not parar.is_set():
         try:
-            pedidos = falar("proximas", centros=centros, ligou=ligou)["excecoes"]
+            pedidos = falar("proximas", centros=centros, ligou=ligou, nota=nota)["excecoes"]
             ligou = fora_do_ar = False
         except (requests.RequestException, ValueError, KeyError) as exc:
             if not fora_do_ar:
@@ -279,13 +282,15 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
                 if not one.tem_acesso:
                     one.usar(entrar_no_one())
                 centros = one.centros()
+                nota = "" if centros else "a conta não tem nenhum CDD."
                 log(f"CDDs desta conta: {', '.join(centros) or 'nenhum'}.")
             except LoginRecusado as exc:
                 travar(exc)
                 entrar_em = float("inf")
             except Exception as exc:
                 one.usar({})
-                log(f"Ainda não li os CDDs: {str(exc).splitlines()[0] if str(exc) else type(exc).__name__}")
+                nota = (str(exc).splitlines()[0] if str(exc) else type(exc).__name__)[:300]
+                log(f"Ainda não li os CDDs: {nota}")
         parar.wait(espera)
 
 
@@ -318,7 +323,7 @@ def main() -> int:
 
     def entrar_no_one() -> dict[str, str]:
         log("Entrando no BEES One ...")
-        return entrar(settings, f"{settings.portal}/delivery-window/Exceptions", lambda registros: acesso_nas_chamadas(registros, settings.portal))
+        return entrar(settings, f"{settings.portal}/delivery-window/Exceptions", lambda registros: acesso_nas_chamadas(registros, settings.portal), reabrir=True)
 
     if args.painel:
         parar = threading.Event()
