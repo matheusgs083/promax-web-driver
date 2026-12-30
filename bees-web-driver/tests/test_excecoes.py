@@ -5,6 +5,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -24,7 +25,7 @@ CLIENTES = [{"code": "11633", "document": "20637911000131"}, {"code": "11633", "
 
 
 def _gravada(**muda: Any) -> dict[str, Any]:
-    return {"type": "Inclusion", "date": "2026-12-31", "expiration": {"date": "2026-12-30", "time": "17:00:00"}, "ddc": {"code": "747548", "name": "Sumé"}, "client": {"vendorAccountId": "91056551453"}, **muda}
+    return {"id": "abc-1", "type": "Inclusion", "date": "2026-12-31", "expiration": {"date": "2026-12-30", "time": "17:00:00"}, "ddc": {"code": "747548", "name": "Sumé"}, "client": {"vendorAccountId": "91056551453"}, **muda}
 
 
 class Resposta:
@@ -69,7 +70,7 @@ def _one(portal: Any) -> BeesOne:
 class LancarTest(unittest.TestCase):
     def test_lanca_igual_a_tela_no_cliente_do_documento(self) -> None:
         portal = Portal()
-        self.assertEqual(_one(portal).lancar(PEDIDO), ("salva", ""))
+        self.assertEqual(_one(portal).lancar(PEDIDO), ("salva", "", "abc-1"))
         self.assertEqual(portal.lancados[0]["postRuleInclusion"], [{
             "deliveryDate": "2026-12-31", "audienceName": None, "type": "ClientOnly", "clientDocument": "91056551453", "flexible": False,
             "localExpirationDate": "2026-12-30", "localExpirationTime": "17:00",
@@ -147,6 +148,29 @@ class AcessoTest(unittest.TestCase):
             login, "_registros", lambda n: n.abertas), patch.object(login, "SEGUNDOS_PARA_REABRIR", 0.1), patch.object(login.time, "sleep", lambda _: None):
             self.assertEqual(login.entrar(SETTINGS, "https://one.bees.com/x", lambda abertas: len(abertas) == 2 and "ok", abrir=lambda _: nav, reabrir=True), "ok")
 
+    def test_espera_o_continuar_em_vez_de_clicar_em_entrar_com_outra_conta(self) -> None:
+        class Botao:
+            def __init__(self, nome: str, ligado: bool) -> None:
+                self.nome, self.ligado = nome, ligado
+
+            def is_displayed(self) -> bool:
+                return True
+
+            def is_enabled(self) -> bool:
+                agora, self.ligado = self.ligado, True  # habilita logo depois da validação
+                return agora
+
+            def click(self) -> None:
+                cliques.append(self.nome)
+
+        cliques: list[str] = []
+        continuar, outra_conta = Botao("continuar", False), Botao("outra conta", True)
+        nav = SimpleNamespace(find_elements=lambda _, seletor: [continuar] if "#next" in seletor else [continuar, outra_conta])
+        campo = SimpleNamespace(clear=lambda: None, send_keys=lambda _: None, submit=lambda: cliques.append("submit"))
+        with patch.object(login.time, "sleep", lambda _: None):
+            login._preencher(nav, campo, "x")
+        self.assertEqual(cliques, ["continuar"])
+
 
 class Central:
     def __init__(self, parar: threading.Event) -> None:
@@ -177,7 +201,7 @@ class AtenderTest(unittest.TestCase):
     def test_devolve_o_resultado(self) -> None:
         falas = self._rodar(BeesOne(SETTINGS, http=Portal(), dormir=lambda _: None), lambda: {"authorization": "Bearer x"})
         self.assertEqual((falas[0][1]["ligou"], falas[0][1]["centros"]), (True, []))
-        self.assertEqual(falas[1], ("7/resultado", {"worker": "PC", "status": "salva", "mensagem": ""}))
+        self.assertEqual(falas[1], ("7/resultado", {"worker": "PC", "status": "salva", "mensagem": "", "protocolo": "abc-1"}))
 
     def test_acesso_vencido_entra_de_novo_uma_vez(self) -> None:
         class Vencido(BeesOne):
@@ -187,7 +211,7 @@ class AtenderTest(unittest.TestCase):
                 self.vezes += 1
                 if self.vezes == 1:
                     raise AcessoVencido
-                return "salva", ""
+                return "salva", "", ""
 
         entradas: list[int] = []
         falas = self._rodar(Vencido(SETTINGS, http=Portal()), lambda: entradas.append(1) or {"authorization": "x"})

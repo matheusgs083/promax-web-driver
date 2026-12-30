@@ -143,7 +143,8 @@ class BeesOne:
         )
 
     # ------------------------------------------------------------- lançamento
-    def lancar(self, pedido: dict[str, Any]) -> tuple[str, str]:
+    def lancar(self, pedido: dict[str, Any]) -> tuple[str, str, str]:
+        """Situação, mensagem e o id da exceção no BEES One (a prova de que ela está lá)."""
         if not _numero(pedido["centro"]):
             raise Recusada("Esta operação está sem PUXADA na dRevendas.")
         documento = self.documento_do_cliente(pedido["cliente"], pedido["documento"])
@@ -152,7 +153,7 @@ class BeesOne:
             if _operacao(existente) not in ("", _numero(pedido["centro"])):
                 raise Recusada("Este CPF/CNPJ já tem exceção nesta data em outra operação. Confira no BEES One.")
             if _prazo(existente) == _prazo_pedido(pedido):
-                return "ja_existia", ""
+                return "ja_existia", "", _id(existente)
             raise Recusada(f"Já existe no BEES One para esta data, com {_prazo_texto(_prazo(existente))}. Para mudar, edite ou apague lá.")
         self._gravar(documento, pedido)
         gravada = None
@@ -161,12 +162,12 @@ class BeesOne:
             if gravada := self.achar(documento, pedido):
                 break
         if gravada is None:
-            return "conferir", "O BEES One não recusou, mas a exceção não apareceu na lista. Confira lá antes de enviar de novo."
+            return "conferir", "O BEES One não recusou, mas a exceção não apareceu na lista. Confira lá antes de enviar de novo.", ""
         if _operacao(gravada) not in ("", _numero(pedido["centro"])):
-            return "conferir", f"O BEES One gravou em outra operação ({(gravada.get('ddc') or {}).get('name') or 'sem nome'}). Confira lá."
+            return "conferir", f"O BEES One gravou em outra operação ({(gravada.get('ddc') or {}).get('name') or 'sem nome'}). Confira lá.", _id(gravada)
         if _prazo(gravada) != _prazo_pedido(pedido):
-            return "conferir", f"Gravou com {_prazo_texto(_prazo(gravada))}, diferente do pedido. Confira lá."
-        return "salva", ""
+            return "conferir", f"Gravou com {_prazo_texto(_prazo(gravada))}, diferente do pedido. Confira lá.", _id(gravada)
+        return "salva", "", _id(gravada)
 
     def _gravar(self, documento: str, pedido: dict[str, Any]) -> None:
         regra: dict[str, Any] = {"deliveryDate": pedido["data_entrega"], "audienceName": None, "type": "ClientOnly", "clientDocument": documento}
@@ -190,6 +191,10 @@ class BeesOne:
 
 def _numero(valor: Any) -> str:
     return "".join(c for c in str(valor or "") if c.isdigit()).lstrip("0")
+
+
+def _id(excecao: dict[str, Any]) -> str:
+    return str(excecao.get("id") or "")
 
 
 def _operacao(excecao: dict[str, Any]) -> str:
@@ -227,7 +232,7 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
         resposta.raise_for_status()
         return resposta.json()
 
-    def lancar(pedido: dict[str, Any]) -> tuple[str, str]:
+    def lancar(pedido: dict[str, Any]) -> tuple[str, str, str]:
         for tentativa in (1, 2):
             if not one.tem_acesso:
                 one.usar(entrar_no_one())
@@ -238,10 +243,10 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
                 if tentativa == 2:
                     raise
             except Recusada as exc:
-                return "recusada", str(exc)
+                return "recusada", str(exc), ""
             except SemResposta as exc:
                 log(f"NB {pedido['cliente']}: {exc}")
-                return "conferir", "O BEES One não confirmou o lançamento. Veja lá se a exceção entrou antes de enviar de novo."
+                return "conferir", "O BEES One não confirmou o lançamento. Veja lá se a exceção entrou antes de enviar de novo.", ""
         raise AssertionError
 
     centros: list[str] = []
@@ -267,15 +272,15 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
             if parar.is_set():
                 break  # o que não foi lançado volta para a fila sozinho
             try:
-                status, mensagem = lancar(pedido)
+                status, mensagem, protocolo = lancar(pedido)
             except LoginRecusado as exc:
                 travar(exc)
                 entrar_em = float("inf")
                 break
             except Exception as exc:
-                status, mensagem = "falhou", f"{str(exc).splitlines()[0] if str(exc) else type(exc).__name__}"[:300]
+                status, mensagem, protocolo = "falhou", f"{str(exc).splitlines()[0] if str(exc) else type(exc).__name__}"[:300], ""
             log(f"NB {pedido['cliente']}: {status} {mensagem}".rstrip())
-            _sem_cair(lambda: falar(f"{pedido['id']}/resultado", status=status, mensagem=mensagem), log)
+            _sem_cair(lambda: falar(f"{pedido['id']}/resultado", status=status, mensagem=mensagem, protocolo=protocolo), log)
         if not centros and not fora_do_ar and time.monotonic() >= entrar_em:
             entrar_em = time.monotonic() + SEGUNDOS_PARA_ENTRAR_DE_NOVO
             try:

@@ -20,7 +20,9 @@ from config import BeesSettings
 
 CAMPO_EMAIL = "input#signInName, input[placeholder*='email' i], input#email, input#i0116, input[type='email'], input[name='loginfmt']"
 CAMPO_SENHA = "input[type='password']"
-BOTAO = "#continue, #next, #idSIButton9, button[type='submit'], input[type='submit']"
+BOTAO = "#continue, #next, #idSIButton9"
+# Só quando a tela não tem nenhum dos de cima: "entrar com outra conta" também é um botão de enviar.
+BOTAO_QUALQUER = "button[type='submit'], input[type='submit']"
 ERROS = ".error.itemLevel, .error.pageLevel, #claimVerificationServerError, #usernameError, #passwordError"
 SEGUNDOS_PARA_REABRIR = 20.0
 HOSTS_LOGIN = ("b2clogin.com", "login.microsoftonline.com")
@@ -138,7 +140,8 @@ def _preencher(navegador: Any, campo: Any, valor: str) -> None:
     campo.send_keys(valor)
     limite = time.monotonic() + 5
     while time.monotonic() < limite:  # o botão só habilita depois da validação do campo
-        botao = _visivel(navegador, BOTAO)
+        certos = [e for e in navegador.find_elements(By.CSS_SELECTOR, BOTAO) if e.is_displayed()]
+        botao = next((e for e in certos if e.is_enabled()), None) if certos else _visivel(navegador, BOTAO_QUALQUER)
         if botao is not None:
             botao.click()
             return
