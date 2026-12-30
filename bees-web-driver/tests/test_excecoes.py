@@ -33,6 +33,7 @@ class Resposta:
 
     def __init__(self, status: int, corpo: Any = None) -> None:
         self.status_code, self._corpo, self.text = status, corpo, json.dumps(corpo)
+        self.content = b"" if corpo is None else self.text.encode()
 
     def json(self) -> Any:
         return self._corpo
@@ -59,6 +60,33 @@ class Portal:
             return Resposta(200, {"content": [{"ddcCode": "747548"}, {"ddcCode": "747530"}]})
         consulta = parse_qs(urlsplit(url).query)
         return Resposta(200, CLIENTES if "resumed" in consulta["urlRequest"][0] else {"content": self.lista, "totalPages": 1})
+
+
+FIXO = {**PEDIDO, "tipo": "fixo", "data_entrega": "", "prazo_data": "", "prazo_hora": "", "dias_fixos": ["WEDNESDAY", "FRIDAY"]}
+SEMANA = ("SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY")
+
+
+def _conta(**muda: Any) -> dict[str, Any]:
+    dias = [{"day": d, "minimumOrderValue": 50 if d == "FRIDAY" else None, "fee": 5 if d == "FRIDAY" else None, "type": {"TUESDAY": "REGULAR", "FRIDAY": "FLEX"}.get(d, "NO_DELIVERY")} for d in SEMANA]
+    return {"id": "c1", "vendorAccountId": "91056551453", "deliveryCenter": {"code": "0747548", "erpCode": "747548", "name": "Sumé"}, "isException": True, "deliveryFrequency": "BIWEEKLY", "deliveryMethod": "DELIVERY_WINDOW", "daysOfWeek": dias, **muda}
+
+
+class PortalFixo(Portal):
+    def __init__(self, contas: Any, **k: Any) -> None:
+        super().__init__(**k)
+        self.contas = contas
+
+    def request(self, metodo: str, url: str, **k: Any) -> Resposta:
+        if "v1/accounts" not in url:
+            return super().request(metodo, url, **k)
+        if metodo == "GET":
+            return Resposta(200, {"content": self.contas})
+        self.lancados.append(k["json"])
+        if isinstance(self.post, Exception):
+            raise self.post
+        if self.gravar:
+            self.contas[0] = {**self.contas[0], "isException": True, "daysOfWeek": k["json"][0]["daysOfWeek"]}
+        return self.post or Resposta(200, [{"vendorAccountId": "91056551453"}])
 
 
 def _one(portal: Any) -> BeesOne:
@@ -111,6 +139,38 @@ class LancarTest(unittest.TestCase):
         for ruim in (requests.Timeout(), Resposta(502)):
             with self.assertRaises(SemResposta):
                 _one(Portal(post=ruim, gravar=False)).lancar(PEDIDO)
+
+
+class FixoTest(unittest.TestCase):
+    def test_troca_os_dias_e_guarda_os_de_antes(self) -> None:
+        portal = PortalFixo([_conta()])
+        self.assertEqual(_one(portal).lancar(FIXO), ("salva", "Antes: terça, sexta.", "c1"))
+        corpo = portal.lancados[0][0]
+        self.assertEqual({k: v for k, v in corpo.items() if k != "daysOfWeek"}, {"vendorAccountId": "91056551453", "deliveryFrequency": "BIWEEKLY", "deliveryMethod": "DELIVERY_WINDOW", "deliveryRange": None, "clickAndCollectEnabled": None, "exception": True})
+        # Sexta já era Flex e continua: não perde o mínimo nem a taxa.
+        self.assertEqual({d["day"]: (d["type"], d["fee"]) for d in corpo["daysOfWeek"] if d["type"] != "NO_DELIVERY"}, {"WEDNESDAY": ("REGULAR", None), "FRIDAY": ("FLEX", 5)})
+        self.assertEqual(len(corpo["daysOfWeek"]), 7)
+
+    def test_cliente_no_padrao_passa_a_ter_fixo_proprio(self) -> None:
+        mesmos = {**FIXO, "dias_fixos": ["TUESDAY", "FRIDAY"]}
+        portal = PortalFixo([_conta(isException=False)])
+        self.assertEqual(_one(portal).lancar(mesmos)[:2], ("salva", "Antes: terça, sexta (padrão da operação)."))
+        self.assertEqual((_one(portal).lancar(mesmos)[0], len(portal.lancados)), ("ja_existia", 1))
+
+    def test_nao_mexe_quando_ha_duvida(self) -> None:
+        for contas, pedido in (([], FIXO), ([_conta(), _conta()], FIXO), ([_conta(deliveryCenter={"erpCode": "747530"})], FIXO), ([_conta(deliveryMethod="DELIVERY_RANGE")], FIXO), ([_conta()], {**FIXO, "dias_fixos": []})):
+            portal = PortalFixo(contas)
+            with self.assertRaises(Recusada):
+                _one(portal).lancar(pedido)
+            self.assertEqual(portal.lancados, [])
+
+    def test_so_diz_salva_quando_os_dias_mudaram(self) -> None:
+        self.assertEqual(_one(PortalFixo([_conta()], gravar=False)).lancar(FIXO)[0], "conferir")
+        self.assertEqual(_one(PortalFixo([_conta()], post=Resposta(200))).lancar(FIXO)[0], "salva")  # resposta vazia
+        with self.assertRaises(Recusada):
+            _one(PortalFixo([_conta()], gravar=False, post=Resposta(200, [{"errors": [{"code": "ValidationFailed"}]}]))).lancar(FIXO)
+        with self.assertRaises(SemResposta):
+            _one(PortalFixo([_conta()], gravar=False, post=requests.Timeout())).lancar(FIXO)
 
 
 class AcessoTest(unittest.TestCase):

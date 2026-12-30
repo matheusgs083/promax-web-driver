@@ -1,6 +1,7 @@
-"""Exceções de entrega no BEES One: pega na central o que foi pedido no painel e lança.
+"""Datas de entrega no BEES One: pega na central o que foi pedido no painel e lança.
 
-Usa a mesma chamada que a tela "Adicionar exceção" faz. Cada lançamento é conferido na lista
+Dois pedidos: a exceção (tela "Adicionar exceção") e o fixo, os dias da semana do cliente (tela
+"Configurações de datas de entrega"). Usa as mesmas chamadas dessas telas. Cada lançamento é conferido na lista
 do próprio BEES One; antes de lançar, também, para nunca repetir uma exceção.
 """
 
@@ -33,6 +34,9 @@ SEGUNDOS_PARA_ENTRAR_DE_NOVO = 120.0
 APIS = ("/api/flexdelivery-bff/", "/api/bees-one-da-distribution-center-bff/")
 CABECALHOS = ("authorization", "country", "vendorid", "noorders")
 TIPOS = {"inclusao": "Inclusion", "exclusao": "Exclusion"}
+DIAS = {"MONDAY": "segunda", "TUESDAY": "terça", "WEDNESDAY": "quarta", "THURSDAY": "quinta", "FRIDAY": "sexta", "SATURDAY": "sábado", "SUNDAY": "domingo"}
+SEM_ENTREGA, GRATIS = "NO_DELIVERY", "REGULAR"
+CONTAS = "bees-one-da-deliverywindow-service/v1/accounts"
 MOTIVOS = {
     "AlreadyExists": "já existe uma exceção para este cliente nesta data",
     "ClientNotFound": "cliente não encontrado",
@@ -102,6 +106,8 @@ class BeesOne:
             raise Recusada(f"O BEES One recusou: {_motivo(resposta.text)}.")
         if resposta.status_code >= 400 or resposta.is_redirect:
             raise RuntimeError(f"O BEES One respondeu {resposta.status_code}.")
+        if metodo == "PUT" and not resposta.content:
+            return []  # gravou sem dizer nada; quem chamou relê para confirmar
         return resposta.json()
 
     def _consultar(self, recurso: str, **filtros: Any) -> Any:
@@ -148,6 +154,8 @@ class BeesOne:
         if not _numero(pedido["centro"]):
             raise Recusada("Esta operação está sem PUXADA na dRevendas.")
         documento = self.documento_do_cliente(pedido["cliente"], pedido["documento"])
+        if pedido["tipo"] == "fixo":
+            return self._mudar_fixo(documento, pedido)
         existente = self.achar(documento, pedido)
         if existente:
             if _operacao(existente) not in ("", _numero(pedido["centro"])):
@@ -169,6 +177,64 @@ class BeesOne:
             return "conferir", f"Gravou com {_prazo_texto(_prazo(gravada))}, diferente do pedido. Confira lá.", _id(gravada)
         return "salva", "", _id(gravada)
 
+    # ------------------------------------------------------------------ fixo
+    def conta(self, documento: str, pedido: dict[str, Any]) -> dict[str, Any]:
+        corpo = self._consultar(CONTAS, page=1, pageSize=100, vendorAccountId=documento, projection="DETAILS,DAYS_OF_WEEK,DELIVERY_CENTER,AUDIENCE,DELIVERY_RANGE")
+        contas = [c for c in corpo.get("content") or [] if _numero(c.get("vendorAccountId")) == _numero(documento)]
+        # O BEES One grava pelo CPF/CNPJ: com dois cadastros no mesmo documento não dá para saber qual mudaria.
+        if len(contas) != 1:
+            raise Recusada("Este CPF/CNPJ tem mais de um cadastro no BEES One. Mude o fixo direto lá." if contas else "O BEES One não encontrou este NB.")
+        conta = contas[0]
+        centro = conta.get("deliveryCenter") or {}
+        if _numero(centro.get("erpCode") or centro.get("code")) != _numero(pedido["centro"]):
+            raise Recusada(f"Este cliente está em outra operação no BEES One ({centro.get('name') or 'sem nome'}).")
+        return conta
+
+    def _mudar_fixo(self, documento: str, pedido: dict[str, Any]) -> tuple[str, str, str]:
+        conta, quer = self.conta(documento, pedido), set(pedido["dias_fixos"])
+        antes = _dias(conta)
+        if not quer or not quer <= set(DIAS):
+            raise Recusada("Nenhum dia da semana válido foi escolhido.")
+        if conta.get("deliveryMethod") != "DELIVERY_WINDOW" or len(conta.get("daysOfWeek") or []) != len(DIAS):
+            raise Recusada("Este cliente usa outro tipo de configuração de entrega. Mude direto no BEES One.")
+        if conta.get("isException") and antes == quer:
+            return "ja_existia", "", str(conta.get("id") or "")
+        era = f"Antes: {_nomes(antes)}{'' if conta.get('isException') else ' (padrão da operação)'}."
+        self._gravar_fixo(conta, quer)
+        for espera in (0, 2, 4):
+            self._dormir(espera)
+            agora = self.conta(documento, pedido)
+            if agora.get("isException") and _dias(agora) == quer:
+                return "salva", era, str(agora.get("id") or "")
+        return "conferir", f"O BEES One não recusou, mas os dias fixos lá estão em {_nomes(_dias(agora))}. {era}", str(agora.get("id") or "")
+
+    def _gravar_fixo(self, conta: dict[str, Any], quer: set[str]) -> None:
+        dias = []
+        for dia in conta["daysOfWeek"]:
+            # Dia que já era entrega e continua fica como estava (inclusive Flex, com mínimo e taxa).
+            mantem = dia["day"] in quer and dia.get("type") not in (None, SEM_ENTREGA)
+            dias.append({
+                "day": dia["day"], "type": dia["type"] if mantem else GRATIS if dia["day"] in quer else SEM_ENTREGA,
+                "minimumOrderValue": dia.get("minimumOrderValue") if mantem else None, "fee": dia.get("fee") if mantem else None,
+            })
+        corpo = [{
+            "vendorAccountId": conta["vendorAccountId"], "deliveryFrequency": conta.get("deliveryFrequency"), "deliveryMethod": conta["deliveryMethod"],
+            "deliveryRange": None, "clickAndCollectEnabled": None, "exception": True, "daysOfWeek": dias,
+        }]
+        resposta = self._enviar("PUT", f"flexdelivery-bff/api?urlRequest={CONTAS}", corpo)
+        erros = [r.get("errors") for r in resposta if isinstance(r, dict) and r.get("errors")] if isinstance(resposta, list) else []
+        if erros:
+            raise Recusada(f"O BEES One recusou: {_motivo(erros)}.")
+
+    def _enviar(self, metodo: str, caminho: str, corpo: Any) -> Any:
+        try:
+            return self._pedir(metodo, caminho, json=corpo)
+        except (requests.RequestException, ValueError, RuntimeError) as exc:
+            if isinstance(exc, (AcessoVencido, Recusada)):
+                raise  # negado ou recusado: com certeza não gravou
+            raise SemResposta(str(exc)) from exc
+
+    # --------------------------------------------------------------- exceção
     def _gravar(self, documento: str, pedido: dict[str, Any]) -> None:
         regra: dict[str, Any] = {"deliveryDate": pedido["data_entrega"], "audienceName": None, "type": "ClientOnly", "clientDocument": documento}
         corpo: dict[str, list[Any]] = {"postRuleInclusion": [], "updateRuleInclusion": [], "deleteRuleInclusion": [], "postRuleExclusion": [], "deleteRuleExclusion": []}
@@ -179,18 +245,21 @@ class BeesOne:
             corpo["postRuleInclusion"].append(regra)
         else:
             corpo["postRuleExclusion"].append(regra)
-        try:
-            resposta = self._pedir("POST", "flexdelivery-bff/api/rule", json=corpo)
-        except (requests.RequestException, ValueError, RuntimeError) as exc:
-            if isinstance(exc, (AcessoVencido, Recusada)):
-                raise  # negado ou recusado: com certeza não gravou
-            raise SemResposta(str(exc)) from exc
+        resposta = self._enviar("POST", "flexdelivery-bff/api/rule", corpo)
         if not (resposta.get("successes") if isinstance(resposta, dict) else None):
             raise Recusada(f"O BEES One recusou: {_motivo(resposta)}.")
 
 
 def _numero(valor: Any) -> str:
     return "".join(c for c in str(valor or "") if c.isdigit()).lstrip("0")
+
+
+def _dias(conta: dict[str, Any]) -> set[str]:
+    return {d["day"] for d in conta.get("daysOfWeek") or [] if d.get("type") not in (None, SEM_ENTREGA)}
+
+
+def _nomes(dias: set[str]) -> str:
+    return ", ".join(nome for dia, nome in DIAS.items() if dia in dias) or "nenhum dia"
 
 
 def _id(excecao: dict[str, Any]) -> str:
@@ -246,7 +315,7 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
                 return "recusada", str(exc), ""
             except SemResposta as exc:
                 log(f"NB {pedido['cliente']}: {exc}")
-                return "conferir", "O BEES One não confirmou o lançamento. Veja lá se a exceção entrou antes de enviar de novo.", ""
+                return "conferir", "O BEES One não confirmou o lançamento. Veja lá se a mudança entrou antes de enviar de novo.", ""
         raise AssertionError
 
     centros: list[str] = []
@@ -262,7 +331,7 @@ def atender(settings: OneSettings, entrar_no_one: Callable[[], dict[str, str]], 
 
     while not parar.is_set():
         try:
-            pedidos = falar("proximas", centros=centros, ligou=ligou, nota=nota)["excecoes"]
+            pedidos = falar("proximas", centros=centros, ligou=ligou, nota=nota, fixo=True)["excecoes"]
             ligou = fora_do_ar = False
         except (requests.RequestException, ValueError, KeyError) as exc:
             if not fora_do_ar:

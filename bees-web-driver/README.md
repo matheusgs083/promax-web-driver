@@ -48,8 +48,8 @@ dados do Promax e mostra que o BEES está atrasado.
 
 ## Exceções no BEES One (`excecoes.py`)
 
-Lança o que foi enviado na aba **Monitoramento > Exceções**: incluir ou tirar uma data de entrega
-do cliente. É o único destes robôs que grava no BEES.
+Lança o que foi enviado na aba **Monitoramento > Data**: a exceção (incluir ou tirar uma data de
+entrega) e o fixo (os dias da semana do cliente, que substituem os de hoje). É o único destes robôs que grava no BEES.
 
 ```
 BEES_ONE_USER=email do BEES One
