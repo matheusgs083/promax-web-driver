@@ -42,3 +42,9 @@ PROMAX_MAX_CONCURRENT_JOBS=2
 ```
 
 Depois reinicie o `bot_api`.
+
+## Leitura do BEES
+
+Com `BEES_USER` e `BEES_PASS` no `.env`, o worker liga sozinho o leitor do BEES
+(`bees-web-driver`). Ele roda ao lado da fila do Promax e obedece a agenda da aba
+Monitoramento. Sem essas linhas, nada muda no worker.

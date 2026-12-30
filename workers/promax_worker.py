@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
+from .bees_companheiro import LeitorBeesCompanheiro
 from .promax_client import PromaxApiError, PromaxApiUnavailable, PromaxClient, PromaxClientError, normalize_status
 from .promax_catalog import discover_report_catalog
 from .promax_runner import (
@@ -2936,12 +2937,16 @@ def main() -> int:
         LOGGER.info("Outro worker Promax ja esta em execucao.")
         return 0
     try:
-        worker = build_worker(WorkerConfig.from_env())
+        config = WorkerConfig.from_env()
+        worker = build_worker(config)
     except (OSError, ValueError) as exc:
         LOGGER.error("Configuracao invalida do worker Promax: %s", exc)
         return 2
 
     LOGGER.info("Worker Promax iniciado (pid=%s).", os.getpid())
+    bees = LeitorBeesCompanheiro(pasta=Path(config.driver_dir) / "bees-web-driver", python=config.python_executable)
+    if bees.ligar():
+        LOGGER.info("Leitor do BEES ligado, fora da fila do Promax.")
     try:
         worker.run_forever()
     except KeyboardInterrupt:
@@ -2949,6 +2954,8 @@ def main() -> int:
     except BaseException:
         LOGGER.exception("Worker Promax encerrado por erro inesperado.")
         raise
+    finally:
+        bees.desligar()
     LOGGER.info("Worker Promax encerrado.")
     return 0
 
