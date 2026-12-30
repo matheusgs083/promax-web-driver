@@ -829,6 +829,7 @@ def main(
         )
 
     def tarefa_030206_bot_http(unidades_alvo=None):
+        # Ultimos 30 dias: com periodo maior, Sousa passava de 4 min e o Promax cortava a conexao.
         # PDF de boletos, uma unidade por vez, com o nome do loop_unidades (03,02,06_<codigo>.pdf).
         return gerar_pdf_http(
             sessao_http,
@@ -840,7 +841,7 @@ def main(
                 campos=campos_030206(
                     banco="237",
                     armazem="01",
-                    emissao_inicial=report_start_text or primeiro_dia_mes_passado,
+                    emissao_inicial=report_start_text or data_30_dias_atras_formatada,
                     emissao_final=report_end_text or data_hoje_formatada,
                 ),
                 opcao=OPCAO_PDF_030206,
@@ -1679,7 +1680,7 @@ def main(
             unidade=unidades_alvo,
             banco="237",
             armazem="01",
-            emissao_inicial=report_start_text or primeiro_dia_mes_passado,
+            emissao_inicial=report_start_text or data_30_dias_atras_formatada,
             emissao_final=report_end_text or data_hoje_formatada,
             nome_arquivo="03,02,06.pdf",
         )
@@ -2331,7 +2332,8 @@ def main(
         post_process_dirs=[pasta_intermediaria],
         automatic_repescagem=True,
         protect_artifacts_on_failure=True,
-        publicar_parcial=report_group.key == "bot_zap",
+        # Na Liga, uma 03.08.05 recusada segurava a 03.02.37 e a 03.11.20 do dia inteiro.
+        publicar_parcial=report_group.key in {"bot_zap", "liga_entrega"},
         download_workers=int(download_workers),
     )
     metadata = dict(result.metadata or {})

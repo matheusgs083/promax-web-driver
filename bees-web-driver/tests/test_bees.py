@@ -76,6 +76,38 @@ class BeesTest(unittest.TestCase):
         self.assertEqual([len(p["rotas"]) for p in sessao.posts], [1, 0])
         self.assertEqual(len(logins), 1)
 
+    def test_relogio_parado_do_portal_nao_esconde_entrega(self) -> None:
+        leitor = _leitor(Sessao())
+        rota = {"resumo": {**RESUMO, "visitsAmount": {"concluded": 1}}, "detalhe": {}, "documentos": {}}
+        leitor.marcar_enviadas([rota])
+        self.assertTrue(leitor._ja_enviada(rota["resumo"]))
+        self.assertFalse(leitor._ja_enviada({**RESUMO, "visitsAmount": {"concluded": 2}}))
+
+    def test_notas_uma_vez_por_dia_e_de_novo_na_devolucao(self) -> None:
+        sessao = Sessao()
+        leitor = _leitor(sessao)
+        leitor.usar_token("tok")
+        for resumo in (RESUMO, {**RESUMO, "lastUpdateTimestamp": "2"}, {**RESUMO, "visitsAmount": {"concluded": 1}}, {**RESUMO, "visitsAmount": {"concluded": 1, "unfulfilled": 1}}):
+            self.assertTrue(leitor.completar(resumo, "3", date(2026, 12, 29))["documentos"]["trips"])
+        self.assertEqual((sum("details" in u for u in sessao.gets), sum("v2/tours" in u for u in sessao.gets)), (4, 2))
+
+    def test_rota_ainda_sem_notas_e_lida_de_novo(self) -> None:
+        leitor = _leitor(Sessao())
+        leitor.usar_token("tok")
+        leitor.http.get = lambda url, **_k: leitor_gets.append(url) or Resposta(200, {"content": [{"trips": [{"visits": [{"documents": []}]}]}]} if "v2/tours" in url else DETALHE)
+        leitor_gets: list[str] = []
+        for _ in range(2):
+            leitor.completar(RESUMO, "3", date(2026, 12, 29))
+        self.assertEqual(sum("v2/tours" in u for u in leitor_gets), 2)
+
+    def test_portal_pede_calma(self) -> None:
+        esperas: list[float] = []
+        respostas = [Resposta(429), Resposta(503), Resposta(200, {"content": []})]
+        sessao = type("S", (), {"get": lambda *_a, **_k: respostas.pop(0)})()
+        leitor = LeitorBees(SETTINGS, sessao=sessao, log=lambda _: None, dormir=esperas.append)
+        leitor.usar_token("tok")
+        self.assertEqual((leitor.listar("3", date(2026, 12, 29)), esperas), ([], [2.0, 4.0]))
+
     def test_sessao_vencida_entra_de_novo_uma_vez(self) -> None:
         logins: list[int] = []
         self.assertEqual(self._volta(_leitor(Sessao(vencer=1)), logins), {"3": 1, "4": 1})

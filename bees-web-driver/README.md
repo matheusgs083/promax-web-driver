@@ -32,7 +32,9 @@ cd bees-web-driver
 
 1. O Edge abre o portal e entra com e-mail e senha.
 2. O robô usa o token que o próprio portal recebeu, só em memória. Quando vence, entra de novo.
-3. Busca a lista de rotas de cada operação e, só das que mudaram, as visitas, notas e produtos.
+3. Busca a lista de rotas de todas as operações e, só das que mudaram, as visitas. São até 5 chamadas
+   ao mesmo tempo. Como o faturamento é uma vez por dia, notas e produtos são lidos uma vez por rota;
+   só voltam a ser pedidos se houver devolução ou reagendamento (para trazer o motivo) e no fim da rota.
 4. Manda para `/api/internal/bees/rotas` apenas os campos que a tela usa.
 
 Senha recusada trava a leitura até um administrador salvar a agenda de novo, para não bloquear a conta. Se o portal pedir código

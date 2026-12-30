@@ -17,7 +17,7 @@ from config import BeesSettings
 from login import LoginRecusado
 from rotas import LeitorBees, ler_e_enviar
 
-SEGUNDOS_ENTRE_PERGUNTAS = 15.0
+SEGUNDOS_ENTRE_PERGUNTAS = 5.0
 
 
 def atender(settings: BeesSettings, entrar: Callable[[], str], *, parar: threading.Event, log: Callable[[str], None], leitor: LeitorBees | None = None, http: Any = None, computador: str = "", espera: float = SEGUNDOS_ENTRE_PERGUNTAS) -> None:
