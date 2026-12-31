@@ -5,6 +5,7 @@ import json
 import sys
 import time
 from datetime import date
+from typing import Any, Callable
 from pathlib import Path
 
 import dotenv
@@ -15,7 +16,24 @@ from config import CoraSettings
 from browser import CoraBrowser
 from pages.welcome_page import CoraWelcomePage
 from pages.critica_page import CoraCriticaPage, next_delivery_date
-from cora_http import ClienteCora
+from cora_http import ClienteCora, CoraErro, sem_pedidos
+
+
+def baixar_critica_da_proxima_entrega(cliente: Any, settings: CoraSettings, hoje: date, log: Callable[[str], None] = print) -> tuple[date, Path]:
+    """Crítica da próxima entrega; sábado sem nenhum pedido passa para o dia útil seguinte.
+
+    Sábado só é dia de entrega quando compensa feriado. Nos outros dias, vazio quer dizer que os
+    pedidos ainda não entraram: buscar o dia seguinte trocaria a crítica por outra errada.
+    """
+    entrega = next_delivery_date(hoje, settings.holidays)
+    arquivo = cliente.baixar_critica(entrega, settings.download_dir)
+    if sem_pedidos(arquivo) and entrega.weekday() == 5:
+        seguinte = next_delivery_date(entrega, settings.holidays)
+        log(f"Nenhum pedido para entrega no sábado, {entrega:%d/%m/%Y}. Tentando {seguinte:%d/%m/%Y} ...")
+        entrega, arquivo = seguinte, cliente.baixar_critica(seguinte, settings.download_dir)
+    if sem_pedidos(arquivo):
+        raise CoraErro(f"O Cora ainda não tem pedido para entrega em {entrega:%d/%m/%Y}. A crítica anterior foi mantida no painel.")
+    return entrega, arquivo
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,10 +68,9 @@ def main() -> int:
             return 0
         if operation in {"critica", "consulta_critica"}:
             # Sem navegador: login no Keycloak e API do Cora direto por HTTP.
-            delivery_date = next_delivery_date(date.today(), settings.holidays)
             cliente = ClienteCora(log=lambda msg: print(msg, flush=True))
             cliente.login(settings.username, settings.password)
-            arquivo = cliente.baixar_critica(delivery_date, settings.download_dir)
+            delivery_date, arquivo = baixar_critica_da_proxima_entrega(cliente, settings, date.today(), lambda msg: print(msg, flush=True))
             print(json.dumps({
                 "event": "cora_job_result",
                 "status": "success",

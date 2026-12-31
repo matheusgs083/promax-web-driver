@@ -300,6 +300,11 @@ class ClienteCora:
             self.dormir(intervalo)
 
 
+def sem_pedidos(arquivo: Path) -> bool:
+    """CSV só com o cabeçalho: o Cora respondeu, mas não há pedido para aquela data."""
+    return sum(1 for linha in arquivo.read_bytes().splitlines() if linha.strip(b" ;\x00\xef\xbb\xbf")) <= 1
+
+
 def pedido_csv(modelo: dict, data_entrega: date) -> dict:
     """Monta o corpo do generate-csv como a tela faz a partir da consulta salva."""
     conteudo = modelo.get("content") or {}
